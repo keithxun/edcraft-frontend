@@ -111,7 +111,7 @@ const CHECK_SUPPORT: Record<string, CheckSupport> = {
     },
     code_validate_answers_and_distractors: {
         supports: [
-            "Runs the code on a fixed sample of inputs.",
+            "Runs the Python program on test inputs during authoring and on the displayed inputs for each question.",
             "The answer must be right and every wrong choice different.",
         ],
     },

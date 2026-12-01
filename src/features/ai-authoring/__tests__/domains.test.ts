@@ -7,7 +7,7 @@ describe("domainInfo", () => {
             label: "Code",
             badge: "Computing · multiple choice",
             promptPlaceholder:
-                "Describe the task, for example tracing the front index in a circular queue.",
+                "Describe the Python program students should trace, for example finding the return value of a loop.",
         });
     });
 
