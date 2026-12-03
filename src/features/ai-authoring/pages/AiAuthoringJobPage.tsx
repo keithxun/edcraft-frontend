@@ -10,6 +10,7 @@ import {
     JobLoadError,
     LoadingCard,
     NoJobSelected,
+    ReadOnlyQuestionNotice,
     ReviewLoadError,
     StaleArtifactNotice,
 } from "../components/PageState";
@@ -81,7 +82,8 @@ export default function AiAuthoringJobPage() {
     const jobQuery = useAuthoringJob(jobId);
     const reviewTerminal =
         jobQuery.data?.state === "completed" || jobQuery.data?.state === "failed";
-    const reviewQuery = useAuthoringReview(jobId, reviewTerminal);
+    const canLoadReview = reviewTerminal || jobQuery.data?.read_only === true;
+    const reviewQuery = useAuthoringReview(jobId, canLoadReview);
 
     const handleStaleArtifact = useCallback(() => {
         setReviewEpoch((epoch) => epoch + 1);
@@ -98,6 +100,7 @@ export default function AiAuthoringJobPage() {
 
     const job = jobQuery.data;
     const review = reviewQuery.data;
+    const readOnly = job?.read_only === true || review?.read_only === true;
     const terminal = reviewTerminal;
     const needsReview =
         job?.state === "completed" &&
@@ -112,7 +115,7 @@ export default function AiAuthoringJobPage() {
 
     return (
         <PageShell>
-            <FlowSteps current={2} />
+            {!readOnly && <FlowSteps current={2} />}
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-1">
                     <Link
@@ -122,10 +125,10 @@ export default function AiAuthoringJobPage() {
                         <ArrowLeft className="h-4 w-4" />
                         New request
                     </Link>
-                    <h1 className="text-2xl font-semibold">Review question</h1>
+                    <h1 className="text-2xl font-semibold">{readOnly ? "Question record" : "Review question"}</h1>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                    {headerStatus && (
+                    {!readOnly && headerStatus && (
                         <Badge variant={headerStatus.variant}>{headerStatus.label}</Badge>
                     )}
                 </div>
@@ -142,14 +145,17 @@ export default function AiAuthoringJobPage() {
 
             {job && (
                 <>
-                    <ProgressPanel job={job} />
+                    {readOnly ? <ReadOnlyQuestionNotice /> : (
+                        <>
+                            <ProgressPanel job={job} />
+                            <StaleArtifactNotice
+                                visible={showStaleArtifact}
+                                onDismiss={dismissStale}
+                            />
+                        </>
+                    )}
 
-                    <StaleArtifactNotice
-                        visible={showStaleArtifact}
-                        onDismiss={dismissStale}
-                    />
-
-                    {recoverable && (
+                    {recoverable && !readOnly && (
                         <>
                             {job.state === "failed" && (
                                 <Alert variant="destructive">
@@ -176,18 +182,26 @@ export default function AiAuthoringJobPage() {
                         </>
                     )}
 
-                    {terminal && reviewQuery.isPending && (
+                    {canLoadReview && reviewQuery.isPending && (
                         <LoadingCard>Loading the review…</LoadingCard>
                     )}
 
-                    {terminal && reviewQuery.isError && (
+                    {canLoadReview && reviewQuery.isError && (
                         <ReviewLoadError
                             error={reviewQuery.error}
                             onRetry={() => void reviewQuery.refetch()}
                         />
                     )}
 
+                    {readOnly && review && !reviewQuery.isError && (
+                        <>
+                            <RequestSummary request={review.request} />
+                            <TechnicalDetails review={review} result={job.result ?? null} readOnly />
+                        </>
+                    )}
+
                     {terminal &&
+                        !readOnly &&
                         review &&
                         !reviewQuery.isError &&
                         (job.state === "completed" ||

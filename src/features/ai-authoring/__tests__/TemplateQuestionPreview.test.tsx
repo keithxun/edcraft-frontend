@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import type { CodeTemplateCandidate } from "../types";
 import { TemplateQuestionPreview } from "../components/TemplateQuestionPreview";
 import {
     approvedReview,
-    biologyReview,
     mathIrReview,
     physicsReview,
     stubReview,
@@ -84,43 +83,6 @@ describe("TemplateQuestionPreview", () => {
         ).toBeInTheDocument();
         expect(screen.queryByText("Answer expression")).not.toBeInTheDocument();
         expect(screen.queryByLabelText("Template code")).not.toBeInTheDocument();
-    });
-
-    it("renders a biology candidate with marked placeholders and its example answer", () => {
-        render(
-            <TemplateQuestionPreview template={biologyReview.template!} domain="biology" />,
-        );
-
-        const heading = screen.getByRole("heading", { level: 3 });
-        expect(heading).toHaveTextContent(
-            "In {organism}, {dominant_phenotype} {trait} is completely dominant",
-        );
-        const placeholders = Array.from(heading.querySelectorAll(".font-mono")).map(
-            (placeholder) => placeholder.textContent,
-        );
-        expect(placeholders).toContain("{organism}");
-        expect(placeholders).toContain("{target}");
-
-        const answer = screen.getByLabelText("Claimed example answer");
-        expect(within(answer).getByText("60")).toBeInTheDocument();
-        expect(
-            within(answer).getByText(
-                "parent1 = Pp, parent2 = Pp, target = Pp, n = 90",
-            ),
-        ).toBeInTheDocument();
-
-        expect(screen.queryByText("Template fields")).not.toBeInTheDocument();
-        expect(screen.queryByLabelText("Template code")).not.toBeInTheDocument();
-    });
-
-    it("keeps the generic fallback when the domain does not match a biology candidate", () => {
-        render(
-            <TemplateQuestionPreview template={biologyReview.template!} domain="math" />,
-        );
-
-        expect(screen.getByText("Template fields")).toBeInTheDocument();
-        expect(screen.queryByText("Claimed example answer")).not.toBeInTheDocument();
-        expect(screen.queryByText(/Punnett square/)).not.toBeInTheDocument();
     });
 
     it("renders a physics candidate as a sample stem", () => {

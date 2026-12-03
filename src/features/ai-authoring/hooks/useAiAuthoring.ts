@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/api";
 import { useUserStore } from "@/shared/stores/user.store";
 import { nextJobPollingInterval } from "../polling";
@@ -10,13 +11,18 @@ import {
     getAuthoringJob,
     getAuthoringPreview,
     getAuthoringReview,
+    getJudgeCompatibility,
     listAuthoringJobs,
 } from "../services/ai-authoring.service";
 import type {
     ApprovalInput,
     CreateAuthoringJobRequest,
     GenerateInput,
+    JudgeCompatibility,
+    JudgeCompatibilityRequest,
 } from "../types";
+
+const JUDGE_COMPATIBILITY_FRESHNESS = 60_000;
 
 // Scope every AI query key to the current owner so cached data from a prior
 // account can never be selected while the new owner's request is in flight.
@@ -31,6 +37,70 @@ export function useAuthoringCapabilities() {
         queryFn: getAuthoringCapabilities,
         staleTime: 60_000,
     });
+}
+
+export function useJudgeCompatibility(
+    request: JudgeCompatibilityRequest | null,
+    hasManualModel: boolean,
+) {
+    const ownerId = useOwnerId();
+    const queryClient = useQueryClient();
+    const selectionKey = JSON.stringify(request);
+    const [settledSelection, setSettledSelection] = useState(selectionKey);
+    const [refreshedSelection, setRefreshedSelection] = useState<{
+        ownerId: string | null;
+        selectionKey: string;
+    } | null>(null);
+    const isSettling = hasManualModel && selectionKey !== settledSelection;
+
+    useEffect(() => {
+        if (!isSettling) return;
+        const timer = setTimeout(() => setSettledSelection(selectionKey), 300);
+        return () => clearTimeout(timer);
+    }, [isSettling, selectionKey]);
+
+    const queryKey = [...queryKeys.aiAuthoring.judgeCompatibility(), ownerId, request] as const;
+    const query = useQuery({
+        queryKey,
+        queryFn: request && !isSettling ? ({ signal }) => getJudgeCompatibility(request, signal) : skipToken,
+        networkMode: "always",
+        retry: false,
+        staleTime: JUDGE_COMPATIBILITY_FRESHNESS,
+    });
+    const isChecking = request !== null && (isSettling || query.isPending || query.isFetching);
+    const result = !isChecking && query.isSuccess ? query.data : undefined;
+    const shouldReview = Boolean(
+        result &&
+        refreshedSelection?.ownerId === ownerId &&
+        refreshedSelection.selectionKey === selectionKey,
+    );
+
+    function confirmCurrentResult() {
+        const activeOwner = useUserStore.getState().user?.id ?? null;
+        const latest = queryClient.getQueryState<JudgeCompatibility>(queryKey);
+        if (
+            activeOwner !== ownerId || !result || !latest ||
+            latest.fetchStatus !== "idle" || latest.status !== "success" || latest.data !== result
+        ) {
+            return false;
+        }
+        if (latest.isInvalidated || Date.now() - latest.dataUpdatedAt >= JUDGE_COMPATIBILITY_FRESHNESS) {
+            setRefreshedSelection({ ownerId, selectionKey });
+            void query.refetch();
+            return false;
+        }
+        if (shouldReview) setRefreshedSelection(null);
+        return true;
+    }
+
+    return {
+        isChecking,
+        result,
+        shouldReview,
+        isError: !isChecking && query.isError,
+        refetch: query.refetch,
+        confirmCurrentResult,
+    };
 }
 
 export function useAuthoringJobs() {

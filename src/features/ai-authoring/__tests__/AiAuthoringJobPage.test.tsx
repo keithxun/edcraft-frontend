@@ -129,6 +129,35 @@ describe("AiAuthoringJobPage", () => {
         expect(screen.getByText("Retried exam: Trace the final list.")).toBeVisible();
     });
 
+    it.each([
+        { job: completedJob, review: approvedReview },
+        { job: failedJob, review: failedReview },
+        {
+            job: { ...failedJob, state: "queued" as const },
+            review: { ...failedReview, state: "queued" as const },
+        },
+    ])("preserves a historical $job.state record without authoring actions", async ({ job, review }) => {
+        vi.mocked(getAuthoringJob).mockResolvedValue({ ...job, read_only: true });
+        vi.mocked(getAuthoringReview).mockResolvedValue({
+            ...review,
+            read_only: true,
+            domain: "biology",
+            request: { ...review.request, domain: "biology" },
+        });
+        renderJobPage();
+
+        expect(await screen.findByRole("heading", { name: "Question record" })).toBeVisible();
+        const [requestPrompt] = await screen.findAllByText(review.request.prompt);
+        expect(requestPrompt).toBeVisible();
+        expect(screen.getByText("This subject has been retired.")).toBeVisible();
+        expect(screen.getByText("Technical details")).toBeVisible();
+        expect(screen.queryByRole("button", { name: "Approve question" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Reject question" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: "Create question set" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: "Retry request" })).not.toBeInTheDocument();
+        expect(getAuthoringPreview).not.toHaveBeenCalled();
+    });
+
     it("resumes the job from the URL without creating another job", async () => {
         renderJobPage();
 

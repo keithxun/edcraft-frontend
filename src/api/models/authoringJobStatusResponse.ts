@@ -18,6 +18,7 @@ import type { StoredReviewerApproval } from './storedReviewerApproval';
 export interface AuthoringJobStatusResponse {
   job_id: string;
   state: AuthoringJobStatusResponseState;
+  read_only?: boolean;
   progress?: AuthoringProgress | null;
   result?: AuthoringSummary | null;
   error?: PublicAuthoringError | null;

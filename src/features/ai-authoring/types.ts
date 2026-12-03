@@ -42,7 +42,19 @@ export type CreateAuthoringJobRequest = Omit<SubmitAuthoringJobRequest, "domain"
     domain: string;
 };
 export type CreatedAuthoringJob = AuthoringJobSubmittedResponse;
-export type AuthoringApproval = StoredReviewerApproval;
+export type JudgeCompatibilityRequest = Pick<
+    CreateAuthoringJobRequest,
+    "model_profile" | "connection_id" | "model" | "judges"
+>;
+
+export interface JudgeModelCompatibility {
+    status: "compatible" | "fallback" | "unknown" | "unavailable";
+    provider: string;
+    model: string;
+}
+
+export type JudgeCompatibility = Record<"difficulty" | "relevance", JudgeModelCompatibility>;
+export type AuthoringApproval = StoredReviewerApproval & { wording_reviewed?: boolean };
 export type AuthoringCheck = ReviewCheck;
 export type AuthoringDifficultyOutcome = DifficultyOutcome;
 export type AuthoringRelevanceOutcome = RelevanceOutcome;
@@ -149,12 +161,20 @@ export type AuthoringTemplateCandidate =
     | CodeTemplateCandidate
     | IrMathTemplateCandidate
     | PhysicsTemplateCandidate
-    | BiologyTemplateCandidate
     | ChemistryTemplateCandidate
     | Record<string, unknown>;
 
+export type CalculationReview = {
+    target: string;
+    givens: string[];
+    assumptions: string[];
+    steps: string[];
+    answer: string;
+};
+
 export type ReviewCasePreview = Omit<ApiReviewCasePreview, "stimulus"> & {
     stimulus?: Record<string, unknown> | null;
+    calculation_review?: CalculationReview | null;
 };
 export type ReviewCaseKeyEvidence = NonNullable<ApiReviewCasePreview["key_evidence"]>[number];
 
@@ -166,12 +186,13 @@ export type ValidationLimits = ApiValidationLimits;
 export type AuthoringRequest = AuthoringReviewResponse["request"];
 export type AuthoringReview = Omit<
     AuthoringReviewResponse,
-    "request" | "candidate" | "attempts" | "template"
+    "request" | "candidate" | "attempts" | "template" | "approval"
 > & {
     request: AuthoringRequest;
     candidate?: AuthoringTemplateCandidate | null;
     attempts?: ReviewAttempt[];
     template?: ReviewTemplate | null;
+    approval?: AuthoringApproval | null;
 };
 
 /** One piece of a maths prompt, where `math` values are LaTeX and `text` is plain. */
@@ -287,91 +308,6 @@ export type IrMathTemplateCandidate = {
     item: MathIrTemplate;
 };
 
-/** The gene a monohybrid genetics template is built around. */
-export interface BiologyGene {
-    symbol: string;
-    dominant_phenotype: string;
-    recessive_phenotype: string;
-}
-
-/** One allowed value set for a biology template parameter. */
-export interface BiologyParameter {
-    name: string;
-    kind: string;
-    values: string[];
-}
-
-/** What a biology question asks for, phrased as template parameter names. */
-export interface BiologyQuestionSpec {
-    quantity: string;
-    target: { kind: string; param: string } | null;
-    given: { phenotype: string } | null;
-    offspring_count: string | null;
-    ratio_kind: string | null;
-}
-
-/** One authored answer the engine should reproduce. */
-export interface BiologyClaimedExample {
-    parameters: Record<string, string>;
-    answer: string;
-}
-
-/** A deterministic wrong choice with the misconception it captures. */
-export interface BiologyDistractorRule {
-    rule: string;
-    misconception: string;
-    reason?: string;
-    value?: string | null;
-}
-
-interface BiologyItem {
-    schema_version: string;
-    topic: string;
-    organism: string;
-    trait: string;
-    gene: BiologyGene;
-    assumptions: Record<string, string | number>;
-    parameters: BiologyParameter[];
-    cross: { parent1: string; parent2: string };
-    question: BiologyQuestionSpec;
-    text: { template: string };
-    answer_recipe: {
-        rule: string;
-        claimed_examples?: BiologyClaimedExample[];
-    };
-    distractors: BiologyDistractorRule[];
-}
-
-/** A monohybrid genetics template candidate from the biology domain. */
-export interface BiologyTemplateCandidate {
-    template_id: string;
-    difficulty?: string;
-    question_type: "mcq";
-    item: BiologyItem;
-}
-
-/**
- * A generated monohybrid genetics question. Like maths, it is a flat envelope.
- * the cross and Punnett square make it distinct from a maths payload.
- */
-export interface BiologyQuestionInstance {
-    template_id: string;
-    artifact_id?: string | null;
-    seed: number;
-    parameters: Record<string, string>;
-    question: string;
-    choices: string[];
-    correct_index: number;
-    answer: string;
-    topic?: string | null;
-    requires_manual_review?: true;
-    cross: { parent1: string; parent2: string };
-    gametes?: { parent1: string[]; parent2: string[] };
-    punnett: string[][];
-    genotype_distribution?: Record<string, string>;
-    phenotype_distribution?: Record<string, string>;
-}
-
 /**
  * One node of a physics answer recipe. The backend sends a small arithmetic
  * tree over parameter names, matching the JSON contract rather than an
@@ -469,6 +405,7 @@ export interface ChemistryQuestionInstance {
     correct_index: number;
     answer: string;
     requires_manual_review: true;
+    authored_wording?: true;
     choices_structured?: ChemistryStructuredEquation[] | null;
 }
 
@@ -589,7 +526,6 @@ export interface ChemistryTemplateCandidate {
 export type AuthoringQuestionPayload =
     | CodeQuestionInstance
     | MathQuestionInstance
-    | BiologyQuestionInstance
     | ChemistryQuestionInstance
     | Record<string, unknown>;
 export type AuthoringPreview = Omit<PreviewResponse, "question"> & {
@@ -600,7 +536,7 @@ export type AuthoringBatch = Omit<GeneratedQuestionsBatch, "questions"> & {
     domain: string;
     questions: AuthoringQuestionPayload[];
 };
-export type ApprovalInput = ApprovalRequest;
+export type ApprovalInput = ApprovalRequest & { wording_reviewed?: true };
 export type GenerateInput = GenerateRequest;
 export type GenerationMetadata = ApiGenerationMetadata;
 

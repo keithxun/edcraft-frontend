@@ -19,6 +19,16 @@ export function LoadingCard({ children }: { children: string }) {
     );
 }
 
+export function ReadOnlyQuestionNotice() {
+    return (
+        <Alert>
+            <AlertCircle className="h-4 w-4" />
+            <AlertTitle>Read-only record</AlertTitle>
+            <AlertDescription>This subject has been retired.</AlertDescription>
+        </Alert>
+    );
+}
+
 export function NoJobSelected() {
     return (
         <Alert variant="destructive">

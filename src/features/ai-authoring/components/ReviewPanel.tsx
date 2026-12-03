@@ -1,3 +1,4 @@
+import { useCallback, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -21,7 +22,7 @@ import { ChecksPanel, type ChecksAdvisory } from "./ChecksPanel";
 import { ReviewQuestionPreview } from "./ReviewQuestionPreview";
 import { TechnicalDetails } from "./TechnicalDetails";
 import { WarningsPanel } from "./WarningsPanel";
-import { isRecord } from "./questionPayload";
+import { getCalculationReview, isRecord } from "./questionPayload";
 
 interface ReviewPanelProps {
     jobId: string;
@@ -147,6 +148,11 @@ function relevanceAdvisory(
 }
 
 export function ReviewPanel({ jobId, review, result, onStaleArtifact }: ReviewPanelProps) {
+    const [previewReceipt, setPreviewReceipt] = useState<{ key: string; available: boolean } | null>(null);
+    const updatePreviewReceipt = useCallback((digest: string, available: boolean) => {
+        setPreviewReceipt({ key: `${jobId}:${digest}`, available });
+    }, [jobId]);
+
     if (review.error?.code === "UNSUPPORTED_REQUEST") {
         return (
             <div className="space-y-4">
@@ -183,6 +189,14 @@ export function ReviewPanel({ jobId, review, result, onStaleArtifact }: ReviewPa
     const approved = isApproved(review);
     const unsupported = review.error?.code === "UNSUPPORTED_REQUEST";
     const hasPhysicsCases = domain === "physics" && Boolean(casePreviews?.length);
+    const requiresWordingReview = review.requires_wording_review === true;
+    const checkedExample = casePreviews?.find((example) => getCalculationReview(example));
+    const wordingExample = checkedExample ?? (requiresWordingReview ? casePreviews?.[0] : undefined);
+    const showCalculation = requiresWordingReview || Boolean(checkedExample);
+    const wordingReviewKey = showCalculation ? `${jobId}:${review.artifact_sha256}` : undefined;
+    const hasWordingReviewReceipt = previewReceipt && previewReceipt.key === wordingReviewKey
+        ? previewReceipt.available
+        : Boolean(checkedExample);
 
     return (
         <div className="space-y-6">
@@ -190,14 +204,18 @@ export function ReviewPanel({ jobId, review, result, onStaleArtifact }: ReviewPa
                 <div className="space-y-4 @3xl/review:col-span-8">
                     <RequestSummary request={review.request} checkedH2Candidate={checkedH2Candidate} />
                     <WarningsPanel warnings={filterMismatchWarnings(review.warnings)} />
-                    <CasePreviews cases={casePreviews} domain={domain} />
-                    {!hasPhysicsCases && (
+                    {!showCalculation && <CasePreviews cases={casePreviews} domain={domain} />}
+                    {(!hasPhysicsCases || showCalculation) && (
                         <ReviewQuestionPreview
+                            key={wordingReviewKey}
                             jobId={jobId}
                             domain={domain}
                             artifactSha256={showingDraft ? null : review.artifact_sha256}
                             draftTemplate={draftTemplate}
                             showingDraft={showingDraft}
+                            wordingExample={wordingExample}
+                            expectsCalculation={showCalculation}
+                            onCalculationAvailabilityChange={requiresWordingReview ? updatePreviewReceipt : undefined}
                             onStaleArtifact={onStaleArtifact}
                         />
                     )}
@@ -211,9 +229,11 @@ export function ReviewPanel({ jobId, review, result, onStaleArtifact }: ReviewPa
                             <Card>
                                 <CardContent>
                                     <ApprovalControls
+                                        key={wordingReviewKey}
                                         jobId={jobId}
                                         review={review}
                                         canApprove={canApprove}
+                                        hasWordingReviewReceipt={hasWordingReviewReceipt}
                                         onStaleArtifact={onStaleArtifact}
                                     />
 

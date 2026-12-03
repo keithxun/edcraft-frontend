@@ -3,13 +3,11 @@ import type { AuthoringResult, AuthoringReview } from "../types";
 import { showsDomainView } from "../domains";
 import { modelLabel } from "../format";
 import { AttemptsEvidence } from "./AttemptsEvidence";
-import { BiologyTemplateDetails } from "./BiologyTemplateDetails";
 import { ChemistryTemplateDetails } from "./ChemistryTemplateDetails";
 import { EvidenceDetails } from "./EvidenceDetails";
 import { MathTemplateDetails } from "./MathTemplateDetails";
 import { PhysicsTemplateDetails } from "./PhysicsTemplateDetails";
 import {
-    isBiologyTemplateCandidate,
     isChemistryTemplateCandidate,
     isIrMathTemplateCandidate,
     isPhysicsTemplateCandidate,
@@ -27,6 +25,7 @@ import {
 interface TechnicalDetailsProps {
     review: AuthoringReview;
     result: AuthoringResult | null;
+    readOnly?: boolean;
 }
 
 function present(value: string | number | null | undefined): string | null {
@@ -39,7 +38,7 @@ function present(value: string | number | null | undefined): string | null {
  * educators can approve from the question and concise checks alone. Each payload
  * is parsed into readable fields with the exact JSON one level deeper.
  */
-export function TechnicalDetails({ review, result }: TechnicalDetailsProps) {
+export function TechnicalDetails({ review, result, readOnly = false }: TechnicalDetailsProps) {
     const detailsRef = useRef<HTMLDetailsElement>(null);
 
     useEffect(() => {
@@ -127,9 +126,10 @@ export function TechnicalDetails({ review, result }: TechnicalDetailsProps) {
 
                 {review.candidate_is_historical_attempt && (
                     <p className="text-xs text-muted-foreground">
-                        {review.artifact_sha256
-                            ? "Earlier drafts are kept for reference. The checked version and its example question are what you are approving."
-                            : "Earlier drafts are kept for reference. The latest draft is shown above. No draft passed the technical checks."}
+                        Earlier drafts are kept for reference.
+                        {!readOnly && (review.artifact_sha256
+                            ? " The checked version and its example question are what you are approving."
+                            : " The latest draft is shown above. No draft passed the technical checks.")}
                     </p>
                 )}
 
@@ -201,8 +201,6 @@ export function TechnicalDetails({ review, result }: TechnicalDetailsProps) {
                     readable={
                         isIrMathTemplateCandidate(template) ? (
                             <MathTemplateDetails candidate={template} />
-                        ) : isBiologyTemplateCandidate(template) ? (
-                            <BiologyTemplateDetails candidate={template} />
                         ) : isChemistryTemplateCandidate(template) ? (
                             <ChemistryTemplateDetails
                                 candidate={template}

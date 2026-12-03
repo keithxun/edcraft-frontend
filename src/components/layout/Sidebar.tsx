@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
     ChevronLeft,
     ChevronRight,
@@ -13,20 +13,15 @@ import { FolderTree } from "@/features/folders/components/FolderTree";
 import { Button } from "@/components/ui/button";
 import { SharedResourcesList } from "./SharedResourcesList";
 
-export function Sidebar() {
+export function Sidebar({ initiallyCollapsed = false }: { initiallyCollapsed?: boolean }) {
     const { rootFolderId, hasHydrated } = useUserStore();
-    const [isCollapsed, setIsCollapsed] = useState(true);
+    const [collapsedChoice, setIsCollapsed] = useState<boolean | undefined>();
+    const isCollapsed = collapsedChoice ?? (initiallyCollapsed || !rootFolderId);
     const [isLibraryOpen, setIsLibraryOpen] = useState(true);
     const [isSharedOpen, setIsSharedOpen] = useState(true);
 
-    useEffect(() => {
-        if (hasHydrated) {
-            setIsCollapsed(!rootFolderId);
-        }
-    }, [hasHydrated, rootFolderId]);
-
     if (!hasHydrated) {
-        return <SidebarSkeleton />;
+        return initiallyCollapsed ? <aside className="w-10 border-r bg-muted/30" /> : <SidebarSkeleton />;
     }
 
     if (!rootFolderId) {
@@ -128,8 +123,10 @@ function SectionHeader({
 }
 
 function CollapseToggle({ isCollapsed, onClick }: { isCollapsed: boolean; onClick: () => void }) {
+    const label = isCollapsed ? "Open library" : "Close library";
     return (
-        <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0" onClick={onClick}>
+        <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0" onClick={onClick}
+            aria-expanded={!isCollapsed} aria-label={label} title={label}>
             {isCollapsed ? (
                 <ChevronRight className="h-4 w-4" />
             ) : (

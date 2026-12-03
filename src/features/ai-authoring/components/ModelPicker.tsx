@@ -1,3 +1,6 @@
+import { AlertCircle } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -34,6 +37,7 @@ interface ModelPickerProps {
     /** Offer an explicit "use the question model" choice for advisory checks. */
     allowInherit?: boolean;
     inheritLabel?: string;
+    warning?: string;
 }
 
 /**
@@ -55,17 +59,13 @@ export function ModelPicker({
     label = "Question model",
     allowInherit = false,
     inheritLabel = "Same as question model",
+    warning,
 }: ModelPickerProps) {
     const parsed = parseModelSource(source);
     const selectedConnection =
         parsed?.kind === "connection"
             ? connections.find((connection) => connection.id === parsed.id)
             : undefined;
-    const selectedProfile =
-        parsed?.kind === "profile"
-            ? profiles.find((profile) => profile.id === parsed.id)
-            : undefined;
-
     const handleSourceChange = (nextSource: string) => {
         const next = parseModelSource(nextSource);
         if (next?.kind === "connection") {
@@ -79,16 +79,34 @@ export function ModelPicker({
     const modelOptions = selectedConnection?.models ?? [];
     const modelIsListed = modelOptions.includes(model);
 
+    const warningLabel = `${label} compatibility details`;
+    const warningIcon = warning && (
+        <Popover>
+            <PopoverTrigger asChild>
+                <Button type="button" variant="ghost" size="icon" aria-label={warningLabel}
+                    title={warningLabel} className="size-6 text-amber-700 dark:text-amber-400">
+                    <AlertCircle aria-hidden="true" />
+                </Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" aria-label={warningLabel}
+                className="max-w-[calc(100vw-2rem)] space-y-2 text-sm break-words">
+                {warning}
+            </PopoverContent>
+        </Popover>
+    );
     return (
-        <div className="space-y-4">
-            <div className="space-y-2">
-                <Label htmlFor={`${idPrefix}-source`}>{label}</Label>
+        <div className={allowInherit ? "grid min-w-0 gap-3" : "grid gap-4 @min-[36rem]/settings:grid-cols-2"}>
+            <div className="min-w-0 space-y-2">
+                <div className="flex min-h-6 items-center gap-1">
+                    <Label htmlFor={`${idPrefix}-source`}>{label}</Label>
+                    {!selectedConnection && warningIcon}
+                </div>
                 <Select
                     value={source}
                     onValueChange={handleSourceChange}
                     disabled={disabled}
                 >
-                    <SelectTrigger id={`${idPrefix}-source`} className="w-full">
+                    <SelectTrigger id={`${idPrefix}-source`} className="w-full *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate">
                         <SelectValue placeholder="Choose a model" />
                     </SelectTrigger>
                     <SelectContent>
@@ -124,15 +142,18 @@ export function ModelPicker({
             </div>
 
             {selectedConnection && (
-                <div className="space-y-2">
-                    <Label htmlFor={`${idPrefix}-model`}>Model</Label>
+                <div className="min-w-0 space-y-2">
+                    <div className="flex min-h-6 items-center gap-1">
+                        <Label htmlFor={`${idPrefix}-model`}>Model</Label>
+                        {warningIcon}
+                    </div>
                     {modelOptions.length > 0 ? (
                         <Select
                             value={model}
                             onValueChange={onModelChange}
                             disabled={disabled}
                         >
-                            <SelectTrigger id={`${idPrefix}-model`} className="w-full">
+                            <SelectTrigger id={`${idPrefix}-model`} className="w-full *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate">
                                 <SelectValue placeholder="Choose a model" />
                             </SelectTrigger>
                             <SelectContent>
@@ -155,20 +176,13 @@ export function ModelPicker({
                             placeholder="Model name"
                         />
                     )}
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-xs break-words text-muted-foreground">
                         {selectedConnection.models.length} model
                         {selectedConnection.models.length === 1 ? "" : "s"} from{" "}
                         {selectedConnection.name} · key ending {selectedConnection.key_last4}
                     </p>
                     {modelError && <p className="text-sm text-destructive">{modelError}</p>}
                 </div>
-            )}
-
-            {selectedProfile && (
-                <p className="rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground">
-                    Server-configured model · {selectedProfile.provider}/
-                    {selectedProfile.model}
-                </p>
             )}
         </div>
     );

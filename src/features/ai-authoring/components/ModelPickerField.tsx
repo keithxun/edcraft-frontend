@@ -21,6 +21,7 @@ interface ModelPickerFieldProps {
     label?: string;
     allowInherit?: boolean;
     inheritLabel?: string;
+    warning?: string;
 }
 
 /**
@@ -40,6 +41,7 @@ export function ModelPickerField({
     label,
     allowInherit,
     inheritLabel,
+    warning,
 }: ModelPickerFieldProps) {
     return (
         <ModelPicker
@@ -69,6 +71,7 @@ export function ModelPickerField({
             label={label}
             allowInherit={allowInherit}
             inheritLabel={inheritLabel}
+            warning={warning}
         />
     );
 }

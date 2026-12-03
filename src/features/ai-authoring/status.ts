@@ -27,7 +27,8 @@ export type StatusKey =
     | "needs_review"
     | "failed"
     | "approved"
-    | "rejected";
+    | "rejected"
+    | "read_only";
 
 /**
  * The single vocabulary for a job or review status. Every surface that shows a
@@ -68,6 +69,11 @@ const STATUS_LABELS: Record<StatusKey, StatusView> = {
         label: "Rejected",
         variant: "destructive",
         summary: "You rejected this version.",
+    },
+    read_only: {
+        label: "Read-only",
+        variant: "secondary",
+        summary: "Saved question record",
     },
 };
 
@@ -116,6 +122,9 @@ export function getJobStatus(state: "queued" | "running"): StatusView {
 
 /** The status of a job in the recent jobs table. */
 export function getSummaryStatus(job: AuthoringJobSummary): StatusView {
+    if (job.read_only) {
+        return statusView("read_only");
+    }
     if (job.state === "queued") {
         return statusView("queued");
     }

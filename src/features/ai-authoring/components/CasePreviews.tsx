@@ -1,5 +1,3 @@
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { ReviewCaseKeyEvidence, ReviewCasePreview } from "../types";
 import { ChemistryStem } from "./ChemistryStem";
@@ -119,68 +117,6 @@ function ChemistryCasePreviews({ cases }: { cases: ReviewCasePreview[] }) {
     );
 }
 
-/** The checked biology cases carry figures and superseded-case guidance. */
-function BiologyCasePreviews({ cases }: { cases: ReviewCasePreview[] }) {
-    return (
-        <section aria-labelledby="selected-question-cases">
-            <Card>
-                <CardHeader>
-                    <CardTitle as="h2" id="selected-question-cases">Selected questions</CardTitle>
-                    {cases.length > 1 && (
-                        <p className="text-sm text-muted-foreground">
-                            Approval covers all {cases.length} questions in this selection.
-                        </p>
-                    )}
-                </CardHeader>
-                <CardContent>
-                    <ul className="divide-y">
-                        {cases.map((item) => (
-                            <li className="space-y-2 py-4 first:pt-0 last:pb-0" key={item.case_id}>
-                                <h3 className="text-sm font-medium first-letter:uppercase">
-                                    {caseTitle(item.case_id)}
-                                </h3>
-                                {item.outcome && (
-                                    <p className="text-xs text-muted-foreground">
-                                        Learning outcome {item.outcome}
-                                    </p>
-                                )}
-                                {item.superseded_by && (
-                                    <Alert>
-                                        <AlertTitle>Superseded question</AlertTitle>
-                                        <AlertDescription>
-                                            <p>
-                                                Author the corrected Biology case <code>{item.superseded_by}</code>
-                                                {" "}before using this question with learners.
-                                            </p>
-                                        </AlertDescription>
-                                    </Alert>
-                                )}
-                                <p className="whitespace-pre-line break-words text-sm">{item.question}</p>
-                                <QuestionFigure figure={item.figure} />
-                                {item.choices?.length ? (
-                                    <ul aria-label="Answer choices" className="space-y-2 text-sm">
-                                        {item.choices.map((choice) => (
-                                            <li key={choice} className="flex flex-wrap items-start gap-2 rounded-md border p-2">
-                                                <span className="min-w-0 break-words">{choice}</span>
-                                                {choice === item.answer && <Badge variant="outline">Correct answer</Badge>}
-                                            </li>
-                                        ))}
-                                    </ul>
-                                ) : (
-                                    <dl className="space-y-1 text-sm">
-                                        <dt className="font-medium">Correct answer</dt>
-                                        <dd className="break-words">{item.answer}</dd>
-                                    </dl>
-                                )}
-                            </li>
-                        ))}
-                    </ul>
-                </CardContent>
-            </Card>
-        </section>
-    );
-}
-
 /** Math, code and unknown domains keep the reusable checked-case list. */
 function GenericCasePreviews({ cases }: { cases: ReviewCasePreview[] }) {
     const previewTitle = cases.some((item) => item.seed != null)
@@ -242,10 +178,10 @@ export function CasePreviews({
         return <PhysicsCasePreviews cases={cases} />;
     }
     if (domain === "chemistry") {
+        // The interactive example already opens on this seed. Catalogue cases
+        // carry separate answer evidence that teachers can inspect here.
+        if (cases.length === 1 && cases[0].seed === 0 && !cases[0].key_source) return null;
         return <ChemistryCasePreviews cases={cases} />;
-    }
-    if (domain === "biology") {
-        return <BiologyCasePreviews cases={cases} />;
     }
     return <GenericCasePreviews cases={cases} />;
 }

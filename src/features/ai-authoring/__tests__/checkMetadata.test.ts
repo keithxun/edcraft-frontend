@@ -43,11 +43,6 @@ describe("check labels and descriptions", () => {
         expect(friendlyCheckLabel("code_validate_answers_and_distractors")).toBe(
             "Answers and wrong choices",
         );
-        expect(friendlyCheckLabel("biology_verify_cross")).toBe("Correct answer");
-        expect(friendlyCheckLabel("biology_validate_options")).toBe("Answer choices");
-        expect(friendlyCheckLabel("biology_verify_text_fidelity")).toBe(
-            "Question wording",
-        );
     });
 
     it("drops labels for tools that no longer exist", () => {
@@ -109,15 +104,6 @@ describe("check labels and descriptions", () => {
         );
         expect(checkDescription(check("application_distractor_count"))).toBe(
             "Checks that there are at least as many wrong choices as you asked for.",
-        );
-        expect(checkDescription(check("biology_verify_cross"))).toBe(
-            "Checks the exact inheritance calculation or the answer in the selected H2 case.",
-        );
-        expect(checkDescription(check("biology_validate_options"))).toBe(
-            "Checks that every wrong choice is wrong and that no two choices are equal.",
-        );
-        expect(checkDescription(check("biology_verify_text_fidelity"))).toBe(
-            "Checks the cross wording or that the selected H2 case uses its approved question text.",
         );
     });
 
@@ -183,33 +169,20 @@ describe("check labels and descriptions", () => {
         ]);
         expect(checkSupport(check("code_validate_answers_and_distractors"))?.supports).toEqual(
             [
-                "Runs the code on a fixed sample of inputs.",
+                "Uses the Python trace to find the correct answer for sampled inputs during authoring and for each generated question.",
                 "The answer must be right and every wrong choice different.",
             ],
         );
         expect(checkSupport(check("code_verify_template_structure"))?.supports).toEqual([
             "Placeholders, the rendered question and the answer expression.",
         ]);
-        expect(checkSupport(check("biology_verify_cross"))?.supports).toEqual([
-            "Custom one-gene crosses and curated H2 cases, including dihybrid questions.",
-            "Probabilities as exact fractions, whole-number expected counts and labelled ratios.",
-            "Templates with few combinations are checked in full. Larger ones are sampled.",
-        ]);
-        expect(checkSupport(check("biology_validate_options"))?.supports).toEqual([
-            "Wrong choices come from exact recipes or the approved H2 case.",
-            "Choices that are equal in value count as duplicates.",
-        ]);
-        expect(checkSupport(check("biology_verify_text_fidelity"))?.supports).toEqual([
-            "The wording must describe the same parents, given offspring and target.",
-            "A second model reads custom cross wording. H2 cases use approved text.",
-        ]);
     });
 
     it("keeps the raw identifier for unknown tools", () => {
         expect(friendlyCheckLabel("math_unknown_tool")).toBe("math unknown tool");
         expect(checkDescription(check("math_unknown_tool"))).toBeNull();
-        expect(friendlyCheckLabel("biology_unknown_tool")).toBe("biology unknown tool");
-        expect(checkDescription(check("biology_unknown_tool"))).toBeNull();
+        expect(friendlyCheckLabel("biology_verify_cross")).toBe("biology verify cross");
+        expect(checkDescription(check("biology_verify_cross"))).toBeNull();
     });
 });
 

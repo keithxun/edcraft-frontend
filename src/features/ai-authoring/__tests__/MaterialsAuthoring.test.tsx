@@ -9,6 +9,7 @@ import AiAuthoringPage from "../pages/AiAuthoringPage";
 import {
     createAuthoringJob,
     getAuthoringCapabilities,
+    getJudgeCompatibility,
     listAuthoringJobs,
 } from "../services/ai-authoring.service";
 import {
@@ -21,6 +22,7 @@ import { capabilities } from "./fixtures";
 vi.mock("../services/materials.service");
 vi.mock("../services/ai-authoring.service", () => ({
     getAuthoringCapabilities: vi.fn(),
+    getJudgeCompatibility: vi.fn(),
     listAuthoringJobs: vi.fn(),
     createAuthoringJob: vi.fn(),
 }));
@@ -89,7 +91,14 @@ describe("MaterialsAuthoring", () => {
     });
 
     it("submits reviewed sources and question settings through the ordinary job flow", async () => {
-        vi.mocked(getAuthoringCapabilities).mockResolvedValue(capabilities);
+        vi.mocked(getAuthoringCapabilities).mockResolvedValue({
+            ...capabilities,
+            enabled_domains: ["code", "math", "chemistry", "physics"],
+        });
+        vi.mocked(getJudgeCompatibility).mockResolvedValue({
+            difficulty: { status: "compatible", provider: "openai", model: "configured-model" },
+            relevance: { status: "fallback", provider: "openai", model: "gpt-mini" },
+        });
         vi.mocked(extractMaterialPages)
             .mockResolvedValueOnce({ pages: ["Lecture introduction", "Worked list example"] })
             .mockResolvedValueOnce({ pages: ["Given xs = [3].\n(b) Trace the list after append."] });
@@ -111,7 +120,9 @@ describe("MaterialsAuthoring", () => {
 
         await screen.findByLabelText("Prompt");
         await user.click(screen.getByRole("button", { name: "From module materials" }));
-        await user.selectOptions(screen.getByLabelText("Subject"), "code");
+        const subjects = screen.getByLabelText("Subject");
+        expect(within(subjects).queryByRole("option", { name: "Biology" })).not.toBeInTheDocument();
+        await user.selectOptions(subjects, "code");
         await selectSources(user, "module.pdf", "module.pdf");
         await retrieveEvidence(user);
         fireEvent.change(screen.getByLabelText("module.pdf, page 2 excerpt"), {
@@ -126,6 +137,11 @@ describe("MaterialsAuthoring", () => {
         expect(screen.getByText("Lecture · module.pdf · Page 2")).toBeVisible();
         expect(screen.getByText("Past paper · module.pdf · Page 1")).toBeVisible();
         await user.click(screen.getByRole("radio", { name: "Hard" }));
+        await user.click(screen.getByRole("button", { name: "Advanced settings" }));
+        await user.click(await screen.findByRole("button", { name: /compatibility details/i }));
+        expect(screen.getByRole("dialog")).toHaveTextContent(/EdCraft will use the default/);
+        await user.keyboard("{Escape}");
+        expect(createAuthoringJob).not.toHaveBeenCalled();
         await user.click(screen.getByRole("button", { name: "Create question" }));
 
         expect(await screen.findByRole("heading", { name: "Job review" })).toBeVisible();

@@ -16,6 +16,7 @@ export interface AuthoringJobSummary {
   job_id: string;
   domain: string;
   state: AuthoringJobSummaryState;
+  read_only?: boolean;
   result_status?: 'checked' | 'needs_review' | 'error' | null;
   created_at: string;
   started_at?: string | null;

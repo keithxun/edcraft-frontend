@@ -11,13 +11,14 @@ import {
 } from "../services/ai-authoring.service";
 import type {
     AuthoringApproval,
+    AuthoringPreview,
     AuthoringReview,
     CodeQuestionInstance,
     CodeTemplateCandidate,
 } from "../types";
+import { MAX_SEED } from "../validation";
 import {
     approvedReview,
-    biologyReview,
     needsReviewReview,
     physicsReview,
     preview,
@@ -44,8 +45,8 @@ vi.mock("../components/ReadOnlyCode", () => ({
 }));
 
 vi.mock("../components/PreviewQuestion", () => ({
-    PreviewQuestion: ({ instance }: { instance: { question: { question: string } } }) => (
-        <div>{instance.question.question}</div>
+    PreviewQuestion: ({ instance }: { instance: { question: { question: string } | string } }) => (
+        <div>{typeof instance.question === "string" ? instance.question : instance.question.question}</div>
     ),
 }));
 
@@ -55,6 +56,52 @@ const approval: AuthoringApproval = {
     reviewer: "teacher@example.com",
     note: null,
     decided_at: "2026-11-03T00:00:00Z",
+};
+
+const authoredPhysicsReview: AuthoringReview = {
+    ...unapprovedReview,
+    domain: "physics",
+    requires_wording_review: true,
+    request: { ...unapprovedReview.request, domain: "physics" },
+    template: {
+        template_id: "physics.kinetic-energy",
+        candidate: { format_version: "physics-authored/1.0" },
+        case_previews: [{
+            case_id: "kinetic_energy",
+            seed: 0,
+            question: "A 2 kg trolley rolls at 3 m/s. Calculate its kinetic energy.",
+            answer: "9 J",
+            choices: ["6 J", "9 J", "18 J"],
+            calculation_review: {
+                target: "Kinetic energy of the trolley",
+                givens: ["Mass = 2 kg", "Speed = 3 m/s"],
+                assumptions: ["Work in the non-relativistic regime."],
+                steps: ["Eₖ = ½ × 2 kg × (3 m/s)² = 9 J"],
+                answer: "9 J",
+            },
+        }],
+    },
+};
+
+const rerolledPhysicsPreview: AuthoringPreview = {
+    ...preview,
+    domain: "physics",
+    seed: 3,
+    question: {
+        question: "A 4 kg trolley rolls at 3 m/s. Calculate its kinetic energy.",
+        target: "authored_quantity",
+        choices: ["6 J", "9 J", "18 J"],
+        answer: "18 J",
+        correct_index: 2,
+        seed: 3,
+        calculation_review: {
+            target: "Kinetic energy of the trolley",
+            givens: ["Mass = 4 kg", "Speed = 3 m/s"],
+            assumptions: ["Work in the non-relativistic regime."],
+            steps: ["Eₖ = ½ × 4 kg × (3 m/s)² = 18 J"],
+            answer: "18 J",
+        },
+    },
 };
 
 function CreatePageProbe() {
@@ -69,20 +116,24 @@ function renderPanel(review: AuthoringReview, onStaleArtifact = vi.fn()) {
     const client = new QueryClient({
         defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     });
-    render(
+    const view = (currentReview: AuthoringReview) => (
         <QueryClientProvider client={client}>
             <MemoryRouter initialEntries={["/ai-authoring/job-1"]}>
                 <CreatePageProbe />
                 <ReviewPanel
                     jobId="job-1"
-                    review={review}
+                    review={currentReview}
                     result={null}
                     onStaleArtifact={onStaleArtifact}
                 />
             </MemoryRouter>
-        </QueryClientProvider>,
+        </QueryClientProvider>
     );
-    return { onStaleArtifact };
+    const { rerender } = render(view(review));
+    return {
+        onStaleArtifact,
+        updateReview: (nextReview: AuthoringReview) => rerender(view(nextReview)),
+    };
 }
 
 async function openTechnicalDetails() {
@@ -102,6 +153,227 @@ describe("ReviewPanel", () => {
     });
 
     afterEach(cleanup);
+
+    it("shows the matching Chemistry calculation before confirming and approving the template", async () => {
+        const seedZero = {
+            case_id: "atom_count",
+            seed: 0,
+            question: "A sample contains four formula units of CaCl2. How many chlorine atoms does it contain?",
+            answer: "8",
+            choices: ["4", "8", "12"],
+            calculation_review: {
+                target: "Number of chlorine atoms",
+                givens: ["Formula: CaCl2", "Formula units: 4"],
+                assumptions: [],
+                steps: ["Four formula units × two chlorine atoms per unit = eight chlorine atoms"],
+                answer: "8",
+            },
+        };
+        const seedThree = {
+            template_id: "chemistry.chlorine-count",
+            reaction_id: "atom_count",
+            seed: 3,
+            parameters: { molecule_count: "6" },
+            question: "A sample contains six formula units of CaCl2. How many chlorine atoms does it contain?",
+            answer: "12",
+            choices: ["6", "12", "18"],
+            correct_index: 1,
+            authored_wording: true,
+            calculation_review: {
+                ...seedZero.calculation_review,
+                givens: ["Formula: CaCl2", "Formula units: 6"],
+                steps: ["Six formula units × two chlorine atoms per unit = twelve chlorine atoms"],
+                answer: "12",
+            },
+        };
+        vi.mocked(decideAuthoringApproval).mockClear();
+        vi.mocked(getAuthoringPreview).mockResolvedValueOnce({ ...preview, domain: "chemistry", seed: 3, question: seedThree });
+        const random = vi.spyOn(Math, "random").mockReturnValue(3 / (MAX_SEED + 1));
+        try {
+            renderPanel({
+                ...unapprovedReview,
+                domain: "chemistry",
+                requires_wording_review: true,
+                request: { ...unapprovedReview.request, domain: "chemistry" },
+                template: { template_id: seedThree.template_id, candidate: {}, case_previews: [seedZero] },
+            });
+            expect(screen.getByText(seedZero.question)).toBeVisible();
+            expect(screen.getByText("Formula units: 4")).toBeVisible();
+            const approve = screen.getByRole("button", { name: "Approve template" });
+            expect(approve).toBeDisabled();
+
+            const user = userEvent.setup();
+            await user.click(screen.getByRole("button", { name: "Randomize" }));
+            expect(await screen.findByText(seedThree.question)).toBeVisible();
+            expect(screen.getByText("Formula units: 6")).toBeVisible();
+            expect(screen.queryByText("Formula units: 4")).not.toBeInTheDocument();
+            await user.click(screen.getByRole("checkbox", { name: /wording matches the checked calculation/i }));
+            await user.click(approve);
+            expect(decideAuthoringApproval).toHaveBeenCalledWith("job-1", {
+                artifact_sha256: unapprovedReview.artifact_sha256,
+                decision: "approved",
+                note: null,
+                wording_reviewed: true,
+            });
+        } finally {
+            random.mockRestore();
+        }
+    });
+
+    it("shows checked calculations alongside authored Physics wording and confirms the exact template", async () => {
+        vi.mocked(decideAuthoringApproval).mockClear();
+        renderPanel(authoredPhysicsReview);
+
+        const examples = within(screen.getByRole("region", { name: "Example question" }));
+        expect(examples.getByText("A 2 kg trolley rolls at 3 m/s. Calculate its kinetic energy.")).toBeVisible();
+        const calculation = within(examples.getByRole("region", { name: "Checked calculation" }));
+        for (const value of [
+            "Kinetic energy of the trolley",
+            "Mass = 2 kg",
+            "Speed = 3 m/s",
+            "Work in the non-relativistic regime.",
+            "Eₖ = ½ × 2 kg × (3 m/s)² = 9 J",
+            "9 J",
+        ]) {
+            expect(calculation.getByText(value)).toBeVisible();
+        }
+
+        const approve = screen.getByRole("button", { name: "Approve template" });
+        expect(screen.getByText("Wording review required")).toBeVisible();
+        expect(approve).toBeDisabled();
+        expect(screen.getByRole("button", { name: "Reject template" })).toBeEnabled();
+
+        const user = userEvent.setup();
+        await user.click(screen.getByRole("checkbox", { name: /wording matches the checked calculation/i }));
+        await user.click(approve);
+        expect(decideAuthoringApproval).toHaveBeenCalledWith("job-1", {
+            artifact_sha256: authoredPhysicsReview.artifact_sha256,
+            decision: "approved",
+            note: null,
+            wording_reviewed: true,
+        });
+    });
+
+    it("rerolls authored Physics wording and its checked calculation together", async () => {
+        vi.mocked(getAuthoringPreview).mockClear().mockResolvedValueOnce(rerolledPhysicsPreview);
+        const random = vi.spyOn(Math, "random").mockReturnValue(3 / (MAX_SEED + 1));
+        try {
+            renderPanel(authoredPhysicsReview);
+            expect(getAuthoringPreview).not.toHaveBeenCalled();
+
+            await userEvent.setup().click(screen.getByRole("button", { name: "Randomize" }));
+
+            expect(await screen.findByText("A 4 kg trolley rolls at 3 m/s. Calculate its kinetic energy.")).toBeVisible();
+            const calculation = within(screen.getByRole("region", { name: "Checked calculation" }));
+            expect(calculation.getByText("Mass = 4 kg")).toBeVisible();
+            expect(calculation.getByText("18 J")).toBeVisible();
+            expect(calculation.queryByText("Mass = 2 kg")).not.toBeInTheDocument();
+            expect(getAuthoringPreview).toHaveBeenCalledWith("job-1", 3);
+        } finally {
+            random.mockRestore();
+        }
+    });
+
+    it("does not show rerolled wording or working from a different Physics artifact", async () => {
+        vi.mocked(getAuthoringPreview).mockResolvedValueOnce({
+            ...rerolledPhysicsPreview,
+            artifact_sha256: "b".repeat(64),
+        });
+        const random = vi.spyOn(Math, "random").mockReturnValue(3 / (MAX_SEED + 1));
+        try {
+            const { onStaleArtifact } = renderPanel(authoredPhysicsReview);
+            const user = userEvent.setup();
+            await user.click(screen.getByRole("button", { name: "Randomize" }));
+
+            await user.click(await screen.findByRole("button", { name: "Refresh evidence" }));
+            expect(onStaleArtifact).toHaveBeenCalledOnce();
+            expect(screen.queryByText("A 4 kg trolley rolls at 3 m/s. Calculate its kinetic energy.")).not.toBeInTheDocument();
+            expect(screen.queryByText("Mass = 4 kg")).not.toBeInTheDocument();
+        } finally {
+            random.mockRestore();
+        }
+    });
+
+    it("shows wording approval only for the approved Physics template version", () => {
+        const attestedApproval = { ...approval, wording_reviewed: true };
+        const { updateReview } = renderPanel({ ...authoredPhysicsReview, approval: attestedApproval });
+
+        expect(screen.getByText("Wording approved")).toBeVisible();
+        expect(screen.getByRole("link", { name: "Create question set" })).toBeVisible();
+        expect(screen.queryByRole("button", { name: "Approve template" })).not.toBeInTheDocument();
+
+        updateReview({ ...authoredPhysicsReview, approval: attestedApproval, artifact_sha256: "b".repeat(64) });
+        expect(screen.getByText("Wording review required")).toBeVisible();
+        expect(screen.getByRole("button", { name: "Approve template" })).toBeDisabled();
+        expect(screen.queryByRole("link", { name: "Create question set" })).not.toBeInTheDocument();
+    });
+
+    it.each([undefined, false])("requires wording confirmation again if the saved attestation is %s", (wording_reviewed) => {
+        renderPanel({ ...authoredPhysicsReview, approval: { ...approval, wording_reviewed } });
+
+        expect(screen.getByText("Wording review required")).toBeVisible();
+        expect(screen.queryByText("Wording approved")).not.toBeInTheDocument();
+        expect(screen.getByRole("checkbox", { name: /wording matches the checked calculation/i })).toBeEnabled();
+        expect(screen.getByRole("button", { name: "Approve template" })).toBeDisabled();
+        expect(screen.queryByRole("link", { name: "Create question set" })).not.toBeInTheDocument();
+    });
+
+    it.each([undefined, false])("displays the calculation without requiring review when the server flag is %s", async (requires_wording_review) => {
+        vi.mocked(decideAuthoringApproval).mockClear();
+        renderPanel({ ...authoredPhysicsReview, requires_wording_review });
+
+        expect(screen.getByRole("region", { name: "Checked calculation" })).toBeVisible();
+        expect(screen.queryByRole("checkbox", { name: /wording matches the checked calculation/i })).not.toBeInTheDocument();
+        await userEvent.setup().click(screen.getByRole("button", { name: "Approve question" }));
+        expect(decideAuthoringApproval).toHaveBeenCalledWith("job-1", {
+            artifact_sha256: authoredPhysicsReview.artifact_sha256,
+            decision: "approved",
+            note: null,
+        });
+    });
+
+    it.each([null, { target: "Kinetic energy", givens: ["Mass = 2 kg"], assumptions: [], steps: [], answer: "9 J" }])(
+        "blocks Physics approval until a valid calculation is available",
+        async (calculation_review) => {
+            const template = authoredPhysicsReview.template!;
+            vi.mocked(getAuthoringPreview).mockResolvedValueOnce(rerolledPhysicsPreview);
+            const random = vi.spyOn(Math, "random").mockReturnValue(3 / (MAX_SEED + 1));
+            try {
+                renderPanel({
+                    ...authoredPhysicsReview,
+                    template: {
+                        ...template,
+                        case_previews: [{ ...template.case_previews![0], calculation_review }],
+                    },
+                });
+
+                expect(screen.getByText("Checked calculation unavailable")).toBeVisible();
+                expect(screen.getByRole("button", { name: "Approve template" })).toBeDisabled();
+                expect(screen.getByRole("button", { name: "Reject template" })).toBeEnabled();
+                const user = userEvent.setup();
+                await user.click(screen.getByRole("button", { name: "Randomize" }));
+                expect(await screen.findByRole("region", { name: "Checked calculation" })).toBeVisible();
+                const confirmation = screen.getByRole("checkbox", { name: /wording matches the checked calculation/i });
+                await waitFor(() => expect(confirmation).toBeEnabled());
+                await user.click(confirmation);
+                expect(screen.getByRole("button", { name: "Approve template" })).toBeEnabled();
+            } finally {
+                random.mockRestore();
+            }
+        },
+    );
+
+    it("clears the wording confirmation when the Physics template version changes", async () => {
+        const { updateReview } = renderPanel(authoredPhysicsReview);
+        const confirmation = /wording matches the checked calculation/i;
+
+        await userEvent.setup().click(screen.getByRole("checkbox", { name: confirmation }));
+        expect(screen.getByRole("button", { name: "Approve template" })).toBeEnabled();
+
+        updateReview({ ...authoredPhysicsReview, artifact_sha256: "b".repeat(64) });
+        expect(screen.getByRole("checkbox", { name: confirmation })).not.toBeChecked();
+        expect(screen.getByRole("button", { name: "Approve template" })).toBeDisabled();
+    });
 
     it("shows each eligible curated question and its key before approval", () => {
         renderPanel({
@@ -275,118 +547,26 @@ describe("ReviewPanel", () => {
         expect(getAuthoringPreview).not.toHaveBeenCalled();
     });
 
-    it("shows the actual options and key for both checked Biology cases", () => {
-        renderPanel({
-            ...unapprovedReview,
-            domain: "biology",
-            request: { ...unapprovedReview.request, domain: "biology" },
-            template: {
-                template_id: "biology.medium.two-cases",
-                candidate: { item: { schema_version: "bio-h2/1" } },
-                case_previews: [
-                    {
-                        case_id: "dihybrid.self",
-                        outcome: "2(x)",
-                        question: "What fraction of RrTt × RrTt offspring is red and tall?",
-                        answer: "9/16",
-                        choices: ["9/16", "3/4", "1/4", "3/16"],
-                    },
-                    {
-                        case_id: "dihybrid.test",
-                        outcome: "2(x), 2(y)",
-                        question: "What fraction of RrTt × rrtt offspring is white and tall?",
-                        answer: "1/4",
-                        choices: ["1/4", "1/2", "3/4", "3/16"],
-                        figure: {
-                            data_url: "data:image/png;base64,AA==",
-                            alt: "Illustrated test cross",
-                            credit: "EdCraft classroom schematic",
-                        },
-                    },
-                ],
-            },
+    it("shows the authored Chemistry example once with Randomize", async () => {
+        const question = "What is the theoretical yield of water?";
+        vi.mocked(getAuthoringPreview).mockResolvedValue({
+            ...preview, domain: "chemistry", question: { question },
         });
-
-        const cases = screen.getByRole("region", { name: "Selected questions" });
-        for (const text of [
-            "What fraction of RrTt × RrTt offspring is red and tall?",
-            "What fraction of RrTt × rrtt offspring is white and tall?",
-            "Learning outcome 2(x), 2(y)",
-        ]) {
-            expect(within(cases).getByText(text)).toBeVisible();
-        }
-        const [first, second] = within(cases).getAllByRole("list", { name: "Answer choices" });
-        for (const [list, answer, distractor] of [[first, "9/16", "1/4"], [second, "1/4", "1/2"]] as const) {
-            expect(within(list).getAllByRole("listitem")).toHaveLength(4);
-            expect(within(list).getByText(answer).closest("li")).toHaveTextContent("Correct answer");
-            expect(within(list).getByText(distractor).closest("li")).not.toHaveTextContent("Correct answer");
-        }
-        expect(within(cases).getByRole("heading", { name: "dihybrid test" })).toBeVisible();
-        expect(within(cases).getByRole("img", { name: "Illustrated test cross" })).toBeVisible();
-        expect(screen.getByRole("button", { name: "Approve question" })).toBeEnabled();
-    });
-
-    it("shows all choices and marks one key for a current single Biology case", () => {
         renderPanel({
             ...unapprovedReview,
-            domain: "biology",
-            request: { ...unapprovedReview.request, domain: "biology" },
+            domain: "chemistry",
+            request: { ...unapprovedReview.request, domain: "chemistry" },
             template: {
-                template_id: "biology.medium.single-case",
-                candidate: { item: { schema_version: "bio-h2/1" } },
+                ...unapprovedReview.template!,
                 case_previews: [{
-                    case_id: "dihybrid.self",
-                    question: "What fraction of the RrTt × RrTt offspring is red and tall?",
-                    outcome: "2(x)",
-                    answer: "9/16",
-                    choices: ["9/16", "3/4", "1/4", "3/16"],
-                    superseded_by: null,
+                    case_id: "theoretical_yield", seed: 0, question, answer: "4 mol",
                 }],
             },
         });
-        const cases = screen.getByRole("region", { name: "Selected questions" });
-        const options = within(cases).getByRole("list", { name: "Answer choices" });
-        expect(within(options).getAllByRole("listitem")).toHaveLength(4);
-        expect(within(options).getByText("9/16").closest("li")).toHaveTextContent("Correct answer");
-        expect(within(options).getAllByText("Correct answer")).toHaveLength(1);
-        expect(within(cases).queryByRole("alert")).not.toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Approve question" })).toBeEnabled();
-    });
 
-    it("keeps the parameterised monohybrid review on its seeded preview", () => {
-        renderPanel(biologyReview);
-        expect(screen.getByText("Example question")).toBeInTheDocument();
-        expect(screen.queryByRole("region", { name: "Selected questions" })).not.toBeInTheDocument();
-    });
-
-    it("recommends the corrected case on an existing Biology approval", () => {
-        renderPanel({
-            ...approvedReview,
-            domain: "biology",
-            request: { ...approvedReview.request, domain: "biology" },
-            template: {
-                template_id: "biology.medium.archived",
-                candidate: { item: { schema_version: "bio-h2/1" } },
-                case_previews: [{
-                    case_id: "skill.cell.osmosis",
-                    question: "In which direction does water move on balance?",
-                    answer: "Towards lower water potential",
-                    choices: ["Towards lower water potential", "Towards higher water potential"],
-                    figure: {
-                        data_url: "data:image/png;base64,AA==",
-                        alt: "Archived classroom diagram",
-                        credit: "EdCraft classroom schematic",
-                    },
-                    superseded_by: "skill.cell.osmosis_gradient",
-                }],
-            },
-        });
-        const cases = screen.getByRole("region", { name: "Selected questions" });
-        const notice = within(cases).getByRole("alert");
-        expect(notice).toHaveTextContent("Author the corrected Biology case");
-        expect(notice).toHaveTextContent("skill.cell.osmosis_gradient");
-        expect(within(cases).getByRole("img", { name: "Archived classroom diagram" })).toBeVisible();
-        expect(screen.getByRole("link", { name: "Create question set" })).toBeVisible();
+        expect(await screen.findByRole("button", { name: "Randomize" })).toBeVisible();
+        expect(screen.queryByText("Checked cases")).not.toBeInTheDocument();
+        expect(await screen.findByText(question)).toBeVisible();
     });
 
     it("shows every checked case and key beside the example question", async () => {

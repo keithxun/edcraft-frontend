@@ -104,6 +104,17 @@ describe("ChemistryQuestionView", () => {
         expect(screen.queryByText("reaction_id")).not.toBeInTheDocument();
     });
 
+    it("preserves authored prose and line breaks while keeping structured answer choices", () => {
+        const question = "The test marked Batch A2 uses the following reaction.\n\nWhich equation balances CH4 + O2 → CO2 + H2O?";
+        renderView({ ...chemistryQuestionInstance, authored_wording: true, question });
+
+        const stem = screen.getByRole("heading", { name: question.replace(/\s+/g, " ") });
+        expect(stem).toHaveClass("whitespace-pre-wrap");
+        expect(stem.textContent).toBe(question);
+        expect(stem.querySelector("sub")).toBeNull();
+        expect(screen.getByLabelText(chemistryQuestionInstance.choices[0]).querySelector("sub")).not.toBeNull();
+    });
+
     it("keeps review neutral until the answer is revealed", async () => {
         const user = userEvent.setup();
         renderView(chemistryQuestionInstance, true);

@@ -40,7 +40,11 @@ export function ChemistryQuestionView({
 
     return (
         <>
-            {plainStem ? (
+            {instance.authored_wording ? (
+                <Heading className="min-w-0 whitespace-pre-wrap break-words text-lg font-semibold">
+                    {instance.question}
+                </Heading>
+            ) : plainStem ? (
                 <ChemistryStem
                     as={headingLevel}
                     className="min-w-0 break-words text-lg font-semibold"

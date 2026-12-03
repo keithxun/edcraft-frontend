@@ -48,6 +48,7 @@ export function isApproved(review: AuthoringReview | null | undefined): boolean 
     return Boolean(
         review?.artifact_sha256 &&
             review.approval?.decision === "approved" &&
-            review.approval.artifact_sha256 === review.artifact_sha256,
+        review.approval.artifact_sha256 === review.artifact_sha256 &&
+        (!review.requires_wording_review || review.approval.wording_reviewed === true),
     );
 }

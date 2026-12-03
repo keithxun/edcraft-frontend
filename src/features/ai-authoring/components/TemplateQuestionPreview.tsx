@@ -1,7 +1,6 @@
 import { QuestionContent } from "@/features/questions/components/QuestionContent";
 import type {
     AuthoringTemplateCandidate,
-    BiologyTemplateCandidate,
     ChemistryReactionSnapshot,
     ChemistryTemplateCandidate,
     CodeTemplateCandidate,
@@ -30,7 +29,6 @@ import {
     renderPhysicsSampleStem,
 } from "./physicsRender";
 import {
-    isBiologyTemplateCandidate,
     isChemistryTemplateCandidate,
     isIrMathTemplateCandidate,
     isPhysicsTemplateCandidate,
@@ -192,67 +190,6 @@ function IrMathTemplateView({
                         );
                     })}
                 </ul>
-            </section>
-        </article>
-    );
-}
-
-/** The authored template with each placeholder marked while staying readable. */
-function TemplateText({ template }: { template: string }) {
-    return (
-        <span className="whitespace-pre-wrap break-words">
-            {template.split(/(\{[^}]+\})/).map((part, index) =>
-                part.startsWith("{") && part.endsWith("}") ? (
-                    <span key={index} className="rounded bg-muted px-1 font-mono text-sm">
-                        {part}
-                    </span>
-                ) : (
-                    <span key={index}>{part}</span>
-                ),
-            )}
-        </span>
-    );
-}
-
-/**
- * Genetics template rendered as the authored text, with placeholders marked,
- * plus the answer the recipe claims for its first example.
- */
-function BiologyTemplateView({ candidate }: { candidate: BiologyTemplateCandidate }) {
-    const template = candidate?.item;
-    const text = template?.text?.template ?? "";
-    const example = template?.answer_recipe?.claimed_examples?.[0] ?? null;
-
-    return (
-        <article className="space-y-4">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                {template?.topic ?? ""}
-            </p>
-
-            <h3 className="min-w-0 text-base font-medium">
-                <TemplateText template={text} />
-            </h3>
-
-            <p className="text-xs text-muted-foreground">
-                Each placeholder is filled with the values of a generated question.
-            </p>
-
-            <section aria-label="Claimed example answer" className="space-y-1">
-                <h4 className="text-sm font-medium">Claimed example answer</h4>
-                {example ? (
-                    <>
-                        <p className="break-words font-mono text-sm">{example.answer}</p>
-                        <p className="break-words text-xs text-muted-foreground">
-                            {Object.entries(example.parameters ?? {})
-                                .map(([name, value]) => `${name} = ${value}`)
-                                .join(", ")}
-                        </p>
-                    </>
-                ) : (
-                    <p className="text-sm text-muted-foreground">
-                        No example answer declared.
-                    </p>
-                )}
             </section>
         </article>
     );
@@ -455,8 +392,6 @@ export function TemplateQuestionPreview({
     // the field-based fallback.
     const showMath =
         showsDomainView(domain, "math") && isIrMathTemplateCandidate(candidate);
-    const showBiology =
-        showsDomainView(domain, "biology") && isBiologyTemplateCandidate(candidate);
     const showChemistry =
         showsDomainView(domain, "chemistry") &&
         isChemistryTemplateCandidate(candidate);
@@ -470,9 +405,6 @@ export function TemplateQuestionPreview({
     }
     if (showMath) {
         return <IrMathTemplateView candidate={candidate} />;
-    }
-    if (showBiology) {
-        return <BiologyTemplateView candidate={candidate} />;
     }
     if (showPhysics) {
         return <PhysicsTemplateView candidate={candidate} />;

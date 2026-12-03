@@ -10,6 +10,7 @@ import {
     JobLoadError,
     LoadingCard,
     NoJobSelected,
+    ReadOnlyQuestionNotice,
     ReviewLoadError,
     StaleArtifactNotice,
 } from "../components/PageState";
@@ -42,8 +43,24 @@ export default function AiAuthoringGeneratePage() {
 
     const job = jobQuery.data;
     const review = reviewQuery.data;
+    const readOnly = job?.read_only === true || review?.read_only === true;
     const headerStatus =
         job && review ? getReviewHeaderStatus(review, job.result ?? null) : null;
+
+    if (readOnly) {
+        return (
+            <PageShell>
+                <Link
+                    to={ROUTES.AI_AUTHORING_JOB(jobId)}
+                    className="inline-flex items-center gap-1 text-sm text-muted-foreground underline-offset-2 hover:underline"
+                >
+                    <ArrowLeft className="h-4 w-4" />
+                    Back to review
+                </Link>
+                <ReadOnlyQuestionNotice />
+            </PageShell>
+        );
+    }
 
     return (
         <PageShell>

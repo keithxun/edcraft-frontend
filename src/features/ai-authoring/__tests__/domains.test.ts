@@ -16,15 +16,6 @@ describe("domainInfo", () => {
         expect(domainInfo("math").badge).toBe("Mathematics · multiple choice");
     });
 
-    it("returns the Biology entry, badge and placeholder", () => {
-        expect(domainInfo("biology")).toEqual({
-            label: "Biology",
-            badge: "H2 Biology · multiple choice",
-            promptPlaceholder:
-                "Describe the H2 Biology topic and skill, for example calculating an offspring probability for a hypothetical single-gene cross.",
-        });
-    });
-
     it("returns the Chemistry entry", () => {
         expect(domainInfo("chemistry")).toEqual({
             label: "Chemistry",
@@ -56,9 +47,12 @@ describe("domainLabel", () => {
     it("uses the label for a known domain", () => {
         expect(domainLabel("code")).toBe("Code");
         expect(domainLabel("math")).toBe("Mathematics");
-        expect(domainLabel("biology")).toBe("Biology");
         expect(domainLabel("chemistry")).toBe("Chemistry");
         expect(domainLabel("physics")).toBe("Physics");
+    });
+
+    it("keeps a readable Biology label for saved jobs", () => {
+        expect(domainLabel("biology")).toBe("Biology");
     });
 
     it("capitalises an unknown domain", () => {
@@ -75,13 +69,11 @@ describe("domainLabel", () => {
 describe("showsDomainView", () => {
     it("shows for a matching domain", () => {
         expect(showsDomainView("math", "math")).toBe(true);
-        expect(showsDomainView("biology", "biology")).toBe(true);
     });
 
     it("hides for a different domain", () => {
         expect(showsDomainView("code", "math")).toBe(false);
-        expect(showsDomainView("biology", "math")).toBe(false);
-        expect(showsDomainView("math", "biology")).toBe(false);
+        expect(showsDomainView("stub", "math")).toBe(false);
         expect(showsDomainView("code", "chemistry")).toBe(false);
         expect(showsDomainView("physics", "chemistry")).toBe(false);
     });

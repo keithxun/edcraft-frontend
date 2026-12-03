@@ -1,13 +1,14 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { getAuthoringErrorMessage, isStaleArtifactError } from "../errors";
 import { formatDate } from "../format";
-import { getApprovalBlockers } from "../getApprovalBlockers";
+import { getApprovalBlockers, isApproved } from "../getApprovalBlockers";
 import { useDecideAuthoringApproval } from "../hooks/useAiAuthoring";
 import { statusView } from "../status";
 import type { ApprovalDecision, AuthoringReview } from "../types";
@@ -20,6 +21,7 @@ interface ApprovalControlsProps {
     jobId: string;
     review: AuthoringReview;
     canApprove: boolean;
+    hasWordingReviewReceipt: boolean;
     onStaleArtifact: () => void;
 }
 
@@ -27,18 +29,31 @@ export function ApprovalControls({
     jobId,
     review,
     canApprove,
+    hasWordingReviewReceipt,
     onStaleArtifact,
 }: ApprovalControlsProps) {
+    const confirmationId = useId();
+    const missingCalculationId = useId();
     const [actionError, setActionError] = useState<string | null>(null);
     const [showReject, setShowReject] = useState(false);
     const [rejectionNote, setRejectionNote] = useState("");
-    const approval = review.approval;
+    const [wordingConfirmed, setWordingConfirmed] = useState(false);
+    const approved = isApproved(review);
+    const requiresWordingReview = review.requires_wording_review === true;
+    const approval = review.approval?.artifact_sha256 === review.artifact_sha256 &&
+        (approved || review.approval?.decision === "rejected")
+        ? review.approval
+        : null;
+    const missingCalculation = requiresWordingReview && !hasWordingReviewReceipt;
+    const needsWordingConfirmation = requiresWordingReview && (!wordingConfirmed || missingCalculation);
     const approvalMutation = useDecideAuthoringApproval();
     const [blocker] = getApprovalBlockers(review);
-    const describedBy = !canApprove && blocker ? APPROVAL_BLOCKER_ID : undefined;
+    const describedBy = !canApprove && blocker ? APPROVAL_BLOCKER_ID
+        : missingCalculation ? missingCalculationId : undefined;
 
     const decide = (decision: ApprovalDecision, note: string | null = null) => {
         if (!review.artifact_sha256 || !canApprove || approvalMutation.isPending) return;
+        if (decision === "approved" && needsWordingConfirmation) return;
         setActionError(null);
         approvalMutation.mutate(
             {
@@ -47,12 +62,14 @@ export function ApprovalControls({
                     artifact_sha256: review.artifact_sha256,
                     decision,
                     note,
+                    ...(requiresWordingReview && decision === "approved" ? { wording_reviewed: true } : {}),
                 },
             },
             {
                 onSuccess: () => {
                     setShowReject(false);
                     setRejectionNote("");
+                    setWordingConfirmed(false);
                 },
                 onError: (error) => {
                     if (isStaleArtifactError(error)) {
@@ -74,6 +91,22 @@ export function ApprovalControls({
             <h2 id="approval-heading" className="font-medium">
                 Review decision
             </h2>
+
+            {requiresWordingReview && (
+                <p className="text-sm font-medium">
+                    {approved
+                        ? "Wording approved"
+                        : "Wording review required"}
+                </p>
+            )}
+
+            {missingCalculation && !approved && (
+                <Alert id={missingCalculationId}>
+                    <AlertCircle className="h-4 w-4" aria-hidden="true" />
+                    <AlertTitle>Checked calculation unavailable</AlertTitle>
+                    <AlertDescription>Load a sample with the checked calculation before confirming the wording.</AlertDescription>
+                </Alert>
+            )}
 
             {approval && (
                 <div
@@ -174,13 +207,27 @@ export function ApprovalControls({
                 </div>
             ) : (
                 <div className="space-y-2">
+                    {requiresWordingReview && approval?.decision !== "approved" && (
+                        <div className="flex items-start gap-2 py-1">
+                            <Checkbox
+                                id={confirmationId}
+                                className="mt-0.5"
+                                checked={wordingConfirmed}
+                                onCheckedChange={(checked) => setWordingConfirmed(checked === true)}
+                                disabled={!canApprove || missingCalculation || approvalMutation.isPending}
+                            />
+                            <Label htmlFor={confirmationId} className="text-sm leading-snug font-normal">
+                                I confirm the wording matches the checked calculation, including the givens, assumptions and target.
+                            </Label>
+                        </div>
+                    )}
                     {approval?.decision !== "approved" && (
                         <Button
                             type="button"
                             variant="success"
                             className="w-full"
                             onClick={() => decide("approved")}
-                            disabled={!canApprove || approvalMutation.isPending}
+                            disabled={!canApprove || needsWordingConfirmation || approvalMutation.isPending}
                             aria-describedby={describedBy}
                         >
                             {approvalMutation.isPending && (
@@ -189,7 +236,7 @@ export function ApprovalControls({
                                     aria-hidden="true"
                                 />
                             )}
-                            Approve question
+                            {requiresWordingReview ? "Approve template" : "Approve question"}
                         </Button>
                     )}
                     {approval?.decision !== "rejected" && (
@@ -203,13 +250,15 @@ export function ApprovalControls({
                             }}
                             disabled={!canApprove || approvalMutation.isPending}
                         >
-                            Reject question
+                            {requiresWordingReview ? "Reject template" : "Reject question"}
                         </Button>
                     )}
                 </div>
             )}
             <p className="text-xs text-muted-foreground">
-                Approval applies to this exact version.
+                {requiresWordingReview
+                    ? "Approval covers this template version and the variants it generates."
+                    : "Approval applies to this exact version."}
             </p>
         </section>
     );

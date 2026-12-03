@@ -19,12 +19,6 @@ const DOMAINS: Record<string, DomainInfo> = {
         promptPlaceholder:
             "Describe the task, for example finding sample variance from summary totals.",
     },
-    biology: {
-        label: "Biology",
-        badge: "H2 Biology · multiple choice",
-        promptPlaceholder:
-            "Describe the H2 Biology topic and skill, for example calculating an offspring probability for a hypothetical single-gene cross.",
-    },
     chemistry: {
         label: "Chemistry",
         badge: "Chemistry · multiple choice",

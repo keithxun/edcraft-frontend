@@ -31,10 +31,14 @@ import { ROUTES } from "@/router/paths";
 import { getAuthoringErrorMessage } from "../errors";
 import { domainInfo, domainLabel } from "../domains";
 import { capitalize } from "../format";
-import { useCreateAuthoringJob } from "../hooks/useAiAuthoring";
+import { useCreateAuthoringJob, useJudgeCompatibility } from "../hooks/useAiAuthoring";
 import {
     buildJudgeSelections,
     buildModelRequest,
+    INHERIT_SOURCE,
+    isInheritSource,
+    parseModelSource,
+    resolveModelSelection,
     resolveStoredJudgeSelection,
     resolveStoredModelSelection,
 } from "../modelSelection";
@@ -43,12 +47,60 @@ import type {
     AuthoringCapabilities,
     AuthoringDifficulty,
     AuthoringRetryPrefill,
+    JudgeCompatibilityRequest,
+    JudgeModelCompatibility,
 } from "../types";
 import type { MaterialAuthoringSelection } from "./MaterialsAuthoring";
 import { ModelPickerField } from "./ModelPickerField";
 import { SourceExcerpts } from "./SourceExcerpts";
 
 const DIFFICULTY_ORDER: AuthoringDifficulty[] = ["easy", "medium", "hard"];
+
+const MODEL_FIELDS = [
+    "model_source",
+    "model",
+    "difficulty_source",
+    "difficulty_model",
+    "relevance_source",
+    "relevance_model",
+] as const;
+
+function isCompleteModel(source: string, model: string): boolean {
+    const parsed = parseModelSource(source);
+    return parsed?.kind === "profile" || (parsed?.kind === "connection" && Boolean(model.trim()));
+}
+
+function getModelRequest(
+    [source, model, difficultySource, difficultyModel, relevanceSource, relevanceModel]: readonly string[],
+): JudgeCompatibilityRequest | null {
+    if (
+        !isCompleteModel(source, model) ||
+        (!isInheritSource(difficultySource) && !isCompleteModel(difficultySource, difficultyModel)) ||
+        (!isInheritSource(relevanceSource) && !isCompleteModel(relevanceSource, relevanceModel))
+    ) {
+        return null;
+    }
+
+    return {
+        ...buildModelRequest(source, model),
+        judges: buildJudgeSelections(
+            { source: difficultySource, model: difficultyModel },
+            { source: relevanceSource, model: relevanceModel },
+        ),
+    };
+}
+
+function compatibilityWarning(check: JudgeModelCompatibility | undefined, requestFailed: boolean) {
+    if (requestFailed) return "Couldn’t check this model.";
+    switch (check?.status) {
+        case "fallback":
+            return `This model can’t run this check. EdCraft will use the default (${check.model}).`;
+        case "unknown":
+            return "Model compatibility is unknown.";
+        case "unavailable":
+            return "This model can’t run this check. The default couldn’t be verified.";
+    }
+}
 
 interface AuthorFormProps {
     capabilities: AuthoringCapabilities;
@@ -71,7 +123,7 @@ export function AuthorForm({ capabilities, selection }: AuthorFormProps) {
     const connections = capabilities.connections ?? [];
     const profiles = capabilities.model_profiles;
     const relevanceDefaultLabel = capabilities.judge
-        ? `Server default (${capabilities.judge.label})`
+        ? `Server override (${capabilities.judge.label})`
         : "Same as question model";
     const minDistractors = capabilities.min_distractors ?? 1;
     const maxDistractors = capabilities.max_distractors ?? 10;
@@ -83,6 +135,8 @@ export function AuthorForm({ capabilities, selection }: AuthorFormProps) {
 
     const state = location.state as { authoringPrefill?: Partial<AuthoringRetryPrefill> } | null;
     const prefill: Partial<AuthoringRetryPrefill> | undefined = selection ?? state?.authoringPrefill;
+    const originalDomain = prefill?.domain;
+    const originalDomainUnavailable = Boolean(originalDomain && !domains.includes(originalDomain));
     const prefilledPrompt =
         typeof prefill?.prompt === "string" ? prefill.prompt.slice(0, 4000) : "";
     const prefilledDifficulty =
@@ -130,7 +184,7 @@ export function AuthorForm({ capabilities, selection }: AuthorFormProps) {
         resolver: zodResolver(authoringSchema),
         defaultValues: {
             prompt: prefilledPrompt,
-            domain: prefill?.domain && domains.includes(prefill.domain) ? prefill.domain : defaultDomain,
+            domain: originalDomainUnavailable ? "" : (originalDomain ?? defaultDomain),
             difficulty: prefilledDifficulty,
             distractors: prefilledDistractors,
             model_source: initialSelection.source,
@@ -142,8 +196,37 @@ export function AuthorForm({ capabilities, selection }: AuthorFormProps) {
         },
     });
     const selectedDomain = form.watch("domain");
-    const domain = selectedDomain || defaultDomain;
+    const domain = domains.includes(selectedDomain) ? selectedDomain : "";
     const syllabusPrompts = capabilities.syllabus_prompts?.[domain];
+    const modelFields = form.watch(MODEL_FIELDS);
+    const modelRequest = domain && difficultyOptions.length ? getModelRequest(modelFields) : null;
+    const hasManualModel = [modelRequest, modelRequest?.judges?.difficulty, modelRequest?.judges?.relevance]
+        .some((role) => connections.some((connection) =>
+            connection.id === role?.connection_id && connection.models.length === 0,
+        ));
+    const {
+        isChecking: checkingCompatibility,
+        isError: compatibilityFailed,
+        result: checkedModels,
+        shouldReview: shouldReviewCompatibility,
+        refetch: checkCompatibilityAgain,
+        confirmCurrentResult,
+    } = useJudgeCompatibility(modelRequest, hasManualModel);
+    const defaultAuthor = resolveModelSelection({ connections, profiles });
+    function resetModels() {
+        const defaults: Pick<AuthoringFormValues, typeof MODEL_FIELDS[number]> = {
+            model_source: defaultAuthor.source, model: defaultAuthor.model,
+            difficulty_source: INHERIT_SOURCE, difficulty_model: "",
+            relevance_source: INHERIT_SOURCE, relevance_model: "",
+        };
+        for (const field of MODEL_FIELDS) {
+            form.setValue(field, defaults[field], { shouldDirty: true });
+        }
+        form.clearErrors([...MODEL_FIELDS]);
+        setAuthorMissing(false);
+        setDifficultyMissing(false);
+        setRelevanceMissing(false);
+    }
 
     useEffect(() => {
         if (submitError) summaryRef.current?.focus();
@@ -151,20 +234,24 @@ export function AuthorForm({ capabilities, selection }: AuthorFormProps) {
 
     const onInvalid = (errors: FieldErrors<AuthoringFormValues>) => {
         setSubmitError("Check the highlighted fields and try again.");
-        const advancedFields: Array<keyof AuthoringFormValues> = [
-            "model_source",
-            "model",
-            "difficulty_source",
-            "difficulty_model",
-            "relevance_source",
-            "relevance_model",
-        ];
-        if (advancedFields.some((field) => errors[field])) {
+        if (MODEL_FIELDS.some((field) => errors[field])) {
             setAdvancedOpen(true);
         }
     };
 
     const onSubmit = (values: AuthoringFormValues) => {
+        if (!modelRequest || !checkedModels || createJob.isPending) return;
+        if (!domains.includes(values.domain)) return;
+        // Form validation is asynchronous, so the live selection can change while it runs.
+        if (
+            MODEL_FIELDS.some((field, index) =>
+                values[field] !== modelFields[index] || form.getValues(field) !== modelFields[index],
+            )
+        ) {
+            return;
+        }
+        if (!confirmCurrentResult()) return;
+
         setSubmitError(null);
         createJob.mutate(
             {
@@ -173,17 +260,7 @@ export function AuthorForm({ capabilities, selection }: AuthorFormProps) {
                 prompt: values.prompt,
                 difficulty: values.difficulty,
                 num_distractors: values.distractors,
-                ...buildModelRequest(values.model_source, values.model),
-                judges: buildJudgeSelections(
-                    {
-                        source: values.difficulty_source,
-                        model: values.difficulty_model,
-                    },
-                    {
-                        source: values.relevance_source,
-                        model: values.relevance_model,
-                    },
-                ),
+                ...modelRequest,
             },
             {
                 onSuccess: (job) => {
@@ -251,7 +328,17 @@ export function AuthorForm({ capabilities, selection }: AuthorFormProps) {
                     </div>
                 )}
 
-                {prefill && !selection && !submitError && (
+                {originalDomainUnavailable && !domain && (
+                    <div className="mb-4">
+                        <Alert>
+                            <AlertCircle className="h-4 w-4" />
+                            <AlertTitle>{domainLabel(originalDomain)} authoring is unavailable.</AlertTitle>
+                            <AlertDescription>Choose a domain and update the prompt to continue.</AlertDescription>
+                        </Alert>
+                    </div>
+                )}
+
+                {prefill && !selection && !submitError && (!originalDomainUnavailable || domain) && (
                     <div className="mb-4">
                         <Alert>
                             <RotateCcw className="h-4 w-4" />
@@ -282,7 +369,7 @@ export function AuthorForm({ capabilities, selection }: AuthorFormProps) {
                     <form onSubmit={form.handleSubmit(onSubmit, onInvalid)} noValidate>
                         <div className="space-y-5">
                             <div className="grid items-start gap-4 @3xl/form:grid-cols-2">
-                                {domains.length > 1 && (
+                                {(domains.length > 1 || originalDomainUnavailable || !domain) && (
                                     <FormField
                                         control={form.control}
                                         name="domain"
@@ -290,7 +377,7 @@ export function AuthorForm({ capabilities, selection }: AuthorFormProps) {
                                             <FormItem>
                                                 <FormLabel>Domain</FormLabel>
                                                 <Select
-                                                    value={field.value}
+                                                    value={domain}
                                                     onValueChange={field.onChange}
                                                     disabled={createJob.isPending}
                                                 >
@@ -437,34 +524,62 @@ export function AuthorForm({ capabilities, selection }: AuthorFormProps) {
                             />
                         </div>
 
-                        <div className="mt-6 flex flex-wrap items-center gap-4 border-t pt-4">
-                            <Button
-                                type="submit"
-                                disabled={createJob.isPending || difficultyOptions.length === 0}
+                        <div className="mt-6 border-t pt-4">
+                            <div
+                                id="judge-compatibility"
+                                role="status"
+                                className="mb-3 space-y-1 text-sm empty:mb-0"
                             >
-                                {createJob.isPending ? (
-                                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                                ) : (
-                                    <Sparkles className="h-4 w-4" aria-hidden="true" />
+                                {checkingCompatibility && (
+                                    <p className="text-muted-foreground">Checking settings…</p>
                                 )}
-                                {createJob.isPending ? "Creating…" : "Create question"}
-                            </Button>
-                            <Button
-                                type="button"
-                                variant="link"
-                                className="h-auto p-0 text-sm"
-                                aria-expanded={advancedOpen}
-                                aria-controls="advanced-settings"
-                                onClick={() => setAdvancedOpen((open) => !open)}
-                            >
-                                Advanced settings
-                            </Button>
+                                {shouldReviewCompatibility && <p>Settings checked. Submit again to continue.</p>}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-4">
+                                <Button
+                                    type="submit"
+                                    aria-describedby="judge-compatibility"
+                                    disabled={
+                                        createJob.isPending ||
+                                        !domain ||
+                                        difficultyOptions.length === 0 ||
+                                        checkingCompatibility ||
+                                        compatibilityFailed
+                                    }
+                                >
+                                    {createJob.isPending ? (
+                                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                                    ) : (
+                                        <Sparkles className="h-4 w-4" aria-hidden="true" />
+                                    )}
+                                    {createJob.isPending ? "Creating…" : "Create question"}
+                                </Button>
+                                {compatibilityFailed && (
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        onClick={() => void checkCompatibilityAgain()}
+                                    >
+                                        Retry compatibility check
+                                    </Button>
+                                )}
+                                <Button
+                                    type="button"
+                                    variant="link"
+                                    className="h-auto p-0 text-sm"
+                                    aria-expanded={advancedOpen}
+                                    aria-controls="advanced-settings"
+                                    onClick={() => setAdvancedOpen((open) => !open)}
+                                >
+                                    Advanced settings
+                                </Button>
+                            </div>
                         </div>
 
                         {advancedOpen && (
                             <div
                                 id="advanced-settings"
-                                className="mt-4 space-y-5 rounded-lg border bg-muted/20 p-4"
+                                className="@container/settings mt-4 space-y-4 rounded-lg border bg-muted/20 p-4"
                             >
                                 <ModelPickerField
                                     form={form}
@@ -476,48 +591,51 @@ export function AuthorForm({ capabilities, selection }: AuthorFormProps) {
                                     disabled={createJob.isPending}
                                 />
 
-                                <div className="space-y-4 rounded-md border bg-background p-3">
-                                    <div>
-                                        <p className="text-sm font-medium">Advisory checks</p>
-                                        <p className="text-xs text-muted-foreground">
-                                            Keep the question model, or choose a separate model
-                                            when it cannot run the checks. They are advisory and
-                                            never block a technically checked artifact.
-                                        </p>
+                                <fieldset className="min-w-0 border-t pt-3">
+                                    <legend className="pr-2 text-sm font-medium">Advisory checks</legend>
+                                    <div className="grid items-start gap-4 @min-[36rem]/settings:grid-cols-2">
+                                        <ModelPickerField
+                                            form={form}
+                                            connections={connections}
+                                            profiles={profiles}
+                                            warning={compatibilityWarning(checkedModels?.difficulty, compatibilityFailed)}
+                                            sourceField="difficulty_source"
+                                            modelField="difficulty_model"
+                                            onMissingCleared={() => setDifficultyMissing(false)}
+                                            disabled={createJob.isPending}
+                                            idPrefix="difficulty-check"
+                                            label="Difficulty check"
+                                            allowInherit
+                                        />
+                                        <ModelPickerField
+                                            form={form}
+                                            connections={connections}
+                                            profiles={profiles}
+                                            warning={compatibilityWarning(checkedModels?.relevance, compatibilityFailed)}
+                                            sourceField="relevance_source"
+                                            modelField="relevance_model"
+                                            onMissingCleared={() => setRelevanceMissing(false)}
+                                            disabled={createJob.isPending}
+                                            idPrefix="relevance-check"
+                                            label="Relevance check"
+                                            allowInherit
+                                            inheritLabel={relevanceDefaultLabel}
+                                        />
                                     </div>
-                                    <ModelPickerField
-                                        form={form}
-                                        connections={connections}
-                                        profiles={profiles}
-                                        sourceField="difficulty_source"
-                                        modelField="difficulty_model"
-                                        onMissingCleared={() => setDifficultyMissing(false)}
-                                        disabled={createJob.isPending}
-                                        idPrefix="difficulty-check"
-                                        label="Difficulty check"
-                                        allowInherit
-                                    />
-                                    <ModelPickerField
-                                        form={form}
-                                        connections={connections}
-                                        profiles={profiles}
-                                        sourceField="relevance_source"
-                                        modelField="relevance_model"
-                                        onMissingCleared={() => setRelevanceMissing(false)}
-                                        disabled={createJob.isPending}
-                                        idPrefix="relevance-check"
-                                        label="Relevance check"
-                                        allowInherit
-                                        inheritLabel={relevanceDefaultLabel}
-                                    />
-                                </div>
+                                </fieldset>
 
-                                <Link
-                                    to={ROUTES.MODEL_CONNECTIONS}
-                                    className="inline-block text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-                                >
-                                    Manage connections
-                                </Link>
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                    <Link
+                                        to={ROUTES.MODEL_CONNECTIONS}
+                                        className="inline-block text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                                    >
+                                        Manage connections
+                                    </Link>
+                                    <Button type="button" variant="outline" size="sm"
+                                        onClick={resetModels} disabled={createJob.isPending}>
+                                        Reset all
+                                    </Button>
+                                </div>
                             </div>
                         )}
 

@@ -80,6 +80,17 @@ describe("AiAuthoringGeneratePage", () => {
         expect(getAuthoringReview).toHaveBeenCalledWith("job-1");
     });
 
+    it("blocks direct generation for an approved, read-only record", async () => {
+        vi.mocked(getAuthoringJob).mockResolvedValue({ ...completedJob, read_only: true });
+        vi.mocked(getAuthoringReview).mockResolvedValue({ ...approvedReview, read_only: true });
+        renderGeneratePage();
+
+        expect(await screen.findByText("This subject has been retired.")).toBeVisible();
+        expect(screen.queryByRole("button", { name: "Create questions" })).not.toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Back to review" })).toHaveAttribute("href", "/ai-authoring/job-1");
+        expect(generateAuthoringBatch).not.toHaveBeenCalled();
+    });
+
     it("shows the agreed review status in the header", async () => {
         renderGeneratePage();
 

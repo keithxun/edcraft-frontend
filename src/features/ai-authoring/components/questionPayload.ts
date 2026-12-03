@@ -1,7 +1,6 @@
 import type {
     AuthoringQuestionPayload,
-    BiologyQuestionInstance,
-    BiologyTemplateCandidate,
+    CalculationReview,
     ChemistryQuestionInstance,
     ChemistryTemplateCandidate,
     CodeQuestionInstance,
@@ -32,6 +31,25 @@ export interface PreviewQuestionFields {
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isCalculationReview(calculation: unknown): calculation is CalculationReview {
+    if (!isRecord(calculation)) return false;
+    const { target, givens, assumptions, steps, answer } = calculation;
+    const isText = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
+    const isTextList = (items: unknown): items is string[] =>
+        Array.isArray(items) && items.every(isText);
+    return isText(target) && isText(answer) &&
+        isTextList(givens) && givens.length > 0 && isTextList(assumptions) &&
+        isTextList(steps) && steps.length > 0;
+}
+
+export function getCalculationReview(question: unknown): CalculationReview | null {
+    if (!isRecord(question)) return null;
+    const calculation = question.calculation_review;
+    return isCalculationReview(calculation) && calculation.answer === question.answer
+        ? calculation
+        : null;
 }
 
 /** Structural equality for the JSON-shaped candidate payloads. */
@@ -112,53 +130,6 @@ export function isIrMathTemplateCandidate(
         ) &&
         Array.isArray(body.distractors) &&
         body.distractors.every((distractor) => isRecord(distractor))
-    );
-}
-
-/**
- * A biology question uses the same flat envelope as maths, so its cross and
- * Punnett square are required. Maths carries an `equation` instead, keeping the
- * two views apart.
- */
-export function isBiologyQuestionPayload(
-    value: AuthoringQuestionPayload,
-): value is BiologyQuestionInstance {
-    if (!isRecord(value)) return false;
-    const record: Record<string, unknown> = value;
-    const cross = record.cross;
-    return (
-        typeof record.template_id === "string" &&
-        typeof record.seed === "number" &&
-        isRecord(record.parameters) &&
-        typeof record.question === "string" &&
-        Array.isArray(record.choices) &&
-        record.choices.every((choice) => typeof choice === "string") &&
-        typeof record.correct_index === "number" &&
-        typeof record.answer === "string" &&
-        isRecord(cross) &&
-        typeof cross.parent1 === "string" &&
-        typeof cross.parent2 === "string" &&
-        Array.isArray(record.punnett)
-    );
-}
-
-/** A monohybrid genetics candidate carries one `bio-mono/` item. */
-export function isBiologyTemplateCandidate(
-    value: unknown,
-): value is BiologyTemplateCandidate {
-    if (!isRecord(value) || !isRecord(value.item)) return false;
-    const item = value.item;
-    const { gene, question, text } = item;
-    return (
-        typeof value.template_id === "string" &&
-        typeof item.schema_version === "string" &&
-        item.schema_version.startsWith("bio-mono/") &&
-        isRecord(gene) &&
-        isRecord(question) &&
-        isRecord(text) &&
-        typeof text.template === "string" &&
-        Array.isArray(item.parameters) &&
-        Array.isArray(item.distractors)
     );
 }
 

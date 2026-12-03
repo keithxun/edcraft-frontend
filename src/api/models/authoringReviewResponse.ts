@@ -24,10 +24,12 @@ export interface AuthoringReviewResponse {
   job_id: string;
   state: AuthoringReviewResponseState;
   domain: string;
+  read_only?: boolean;
   artifact_id?: string | null;
   artifact_sha256?: string | null;
   library_revision: string;
   request: AuthoringRequestView;
+  requires_wording_review?: boolean;
   template?: ReviewTemplate | null;
   checks?: ReviewCheck[];
   attempts?: ReviewAttempt[];

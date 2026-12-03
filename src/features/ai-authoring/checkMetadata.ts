@@ -12,9 +12,6 @@ const FRIENDLY_CHECK_LABELS: Record<string, string> = {
     math_verify_answer_form: "Answer form",
     math_validate_options: "Answer choices",
     math_verify_text_fidelity: "Question wording",
-    biology_verify_cross: "Correct answer",
-    biology_validate_options: "Answer choices",
-    biology_verify_text_fidelity: "Question wording",
     chemistry_verify_authored_task: "Chemical calculation and choices",
     physics_verify_authored_task: "Physical calculation and choices",
     application_material_variants: "Variation in practice questions",
@@ -53,12 +50,6 @@ const CHECK_DESCRIPTIONS: Record<string, string> = {
         "Checks that every wrong choice is wrong and that no two choices are equal.",
     math_verify_text_fidelity:
         "Checks that the question wording describes the same problem as the maths.",
-    biology_verify_cross:
-        "Checks the exact inheritance calculation or the answer in the selected H2 case.",
-    biology_validate_options:
-        "Checks that every wrong choice is wrong and that no two choices are equal.",
-    biology_verify_text_fidelity:
-        "Checks the cross wording or that the selected H2 case uses its approved question text.",
     chemistry_verify_balance:
         "Checks that every reaction in the template has exactly one balanced form with the smallest whole-number coefficients.",
     chemistry_verify_options:
@@ -111,7 +102,7 @@ const CHECK_SUPPORT: Record<string, CheckSupport> = {
     },
     code_validate_answers_and_distractors: {
         supports: [
-            "Runs the Python program on test inputs during authoring and on the displayed inputs for each question.",
+            "Uses the Python trace to find the correct answer for sampled inputs during authoring and for each generated question.",
             "The answer must be right and every wrong choice different.",
         ],
     },
@@ -144,25 +135,6 @@ const CHECK_SUPPORT: Record<string, CheckSupport> = {
         supports: [
             "Runs only for factorising and expanding questions, where the form is part of the answer.",
             "It checks the form for every set of values tried.",
-        ],
-    },
-    biology_verify_cross: {
-        supports: [
-            "Custom one-gene crosses and curated H2 cases, including dihybrid questions.",
-            "Probabilities as exact fractions, whole-number expected counts and labelled ratios.",
-            "Templates with few combinations are checked in full. Larger ones are sampled.",
-        ],
-    },
-    biology_validate_options: {
-        supports: [
-            "Wrong choices come from exact recipes or the approved H2 case.",
-            "Choices that are equal in value count as duplicates.",
-        ],
-    },
-    biology_verify_text_fidelity: {
-        supports: [
-            "The wording must describe the same parents, given offspring and target.",
-            "A second model reads custom cross wording. H2 cases use approved text.",
         ],
     },
     chemistry_verify_balance: {

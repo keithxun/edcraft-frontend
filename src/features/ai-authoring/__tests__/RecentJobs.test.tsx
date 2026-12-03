@@ -94,6 +94,17 @@ describe("RecentJobs", () => {
         expect(screen.getByText("Creating")).toBeInTheDocument();
     });
 
+    it("shows a read-only question in history and lets the owner open it", async () => {
+        vi.mocked(listAuthoringJobs).mockResolvedValue([
+            jobSummary({ domain: "biology", read_only: true, result_status: "checked" }),
+        ]);
+        renderRecentJobs();
+
+        expect(await screen.findByText("Read-only")).toBeVisible();
+        expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute("href", "/ai-authoring/job-1");
+        expect(screen.queryByText("Ready for review")).not.toBeInTheDocument();
+    });
+
     it("labels a failed job as Failed", async () => {
         vi.mocked(listAuthoringJobs).mockResolvedValue([
             jobSummary({ state: "failed", result_status: "error" }),
